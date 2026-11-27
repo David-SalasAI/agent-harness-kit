@@ -17,9 +17,6 @@ const STAGING_ITEM = /^([a-z][a-z0-9-]*)\.(new|old)-[0-9a-f]{12}$/;
 /** The lock file a run that changes skills holds in each staging folder it uses (src/apply.js). */
 export const STAGING_LOCK_NAME = 'run.lock';
 
-/** A lock older than this, whose process is not known to be running, is taken as left by a run that ended abruptly. */
-export const LOCK_STALE_MS = 10 * 60 * 1000;
-
 /** lstat, or null when nothing is there. Only ENOENT means absent; any other error is thrown. */
 export function lstatOrNull(file) {
   try { return fs.lstatSync(file); } catch (error) {
@@ -182,31 +179,23 @@ function ago(ms) {
 }
 
 /**
- * What is known about the run holding a run lock, and whether the lock is stale: last updated more than LOCK_STALE_MS
- * ago and its process not known to be running. The process can be checked only when the lock was taken on this
- * machine; a lock taken on another machine (a shared folder) is judged by its age alone. `text` and `mtimeMs` record
- * what was judged, so a run breaking the lock can tell whether it is still the same lock. The planner and the executor
- * both judge locks here.
+ * What a run lock records about the run that took it, for the planner and the executor to report. The kit never judges
+ * a lock abandoned and never deletes one it does not hold; these details help the user decide. Whether the process is
+ * running can be checked only on the host that took the lock. `running`: true, false, or null when unknown.
  */
 export function lockHolder(file) {
   const stat = inspect(file);
-  let text = null;
   let holder = {};
-  try {
-    text = fs.readFileSync(file, 'utf8');
-    holder = JSON.parse(text) ?? {};
-  } catch { /* unreadable or half-written: age decides */ }
-  const age = stat ? Date.now() - stat.mtimeMs : 0;
+  try { holder = JSON.parse(fs.readFileSync(file, 'utf8')) ?? {}; } catch { /* unreadable or half-written */ }
   const pid = Number.isInteger(holder.pid) ? holder.pid : null;
   const host = typeof holder.host === 'string' && holder.host ? holder.host : null;
   const started = typeof holder.started === 'string' ? holder.started : null;
-  const running = host === os.hostname() && pid !== null && isRunning(pid);
-  const parts = [pid !== null ? `process ${pid}` : null, host && host !== os.hostname() ? `on ${host}` : null,
-    started ? `started ${started}` : null].filter(Boolean);
-  const who = [pid !== null ? `process ${pid}` : 'process not recorded', host ? `on ${host}` : 'host not recorded',
-    started ? `started ${started}` : null, stat ? `last updated ${ago(age)}` : null].filter(Boolean);
-  return {
-    gone: stat === null, stale: Boolean(stat) && age > LOCK_STALE_MS && !running, text, mtimeMs: stat?.mtimeMs ?? null,
-    describe: parts.join(', ') || 'no details recorded', who: who.join(', '),
-  };
+  const sameHost = host === os.hostname();
+  const running = sameHost && pid !== null ? isRunning(pid) : null;
+  const details = [pid !== null ? `process ${pid}` : 'process not recorded', host ? `host ${host}` : 'host not recorded',
+    started ? `started ${started}` : 'start time not recorded', stat ? `taken ${ago(Date.now() - stat.mtimeMs)}` : null]
+    .filter(Boolean).join(', ');
+  const status = running === true ? 'running' : running === false ? 'not running'
+    : host && !sameHost ? 'unknown (another host)' : 'unknown (not recorded)';
+  return { gone: stat === null, running, details, status };
 }

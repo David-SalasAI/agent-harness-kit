@@ -6,15 +6,12 @@ import path from 'node:path';
 import { assertPlainSourceEntry, hashFile, walk } from './files.js';
 import { KIT, SKILL_MARKER_FILE } from './format.js';
 import {
-  LOCK_STALE_MS, STAGING_LOCK_NAME, agentFileState, inspect, lockHolder, removeItem, samePath, skillState, stagingDirFor,
-  stagingItemState,
+  STAGING_LOCK_NAME, agentFileState, inspect, lockHolder, removeItem, samePath, skillState, stagingDirFor, stagingItemState,
 } from './ownership.js';
 import { CHANGE_OPS } from './plan.js';
 
 const NOT_OURS = 'changed since it was planned and is no longer this kit\'s; left alone';
 const MODIFIED = 'modified since it was planned; left alone (rerun with --force to replace or remove it)';
-
-export { LOCK_STALE_MS };
 
 /** Throws unless the kit may replace or remove an item in this state. --force extends only to the kit's own copies. */
 function assertReplaceable(state, ctx) {
@@ -58,77 +55,38 @@ function discard(item) {
   try { removeItem(item); } catch { /* left in the staging folder */ }
 }
 
-function heldError(dir, file, describe) {
-  return new Error(`another run of ${KIT} is changing the skills that use ${dir} (${describe}); nothing was changed. `
-    + `Wait for it to finish, then rerun. If no run is active, delete ${file}`);
-}
-
 /**
- * Removes a lock judged stale so that only one run can break it. Deleting it after the judgment could delete a fresh
- * lock that another run, judging the same stale lock, had just taken in its place. Instead:
- *   1. rename the lock aside: of several runs breaking it, only one rename succeeds;
- *   2. compare what was moved with what was judged (content and modification time);
- *   3. if they match, delete it and return, so the caller tries again to take the lock;
- *   4. if not, another run took a fresh lock in between, or the holder refreshed it: put it back, only while no newer
- *      lock is there (a hard link, refused when something is there), and stop: that run holds the lock.
+ * The error when another run's lock is in a staging folder: where it is, what it records, whether its process is
+ * running (this host only), and what to do. The kit never deletes a lock it does not hold, however old.
  */
-function breakStaleLock(dir, file, holder, report) {
-  const aside = `${file}.stale-${crypto.randomBytes(6).toString('hex')}`;
-  try { fs.renameSync(file, aside); } catch (error) {
-    if (error.code === 'ENOENT') return; // another run removed it first
-    throw new Error(`could not remove the stale lock ${file} (${error.code ?? error.message}); nothing was changed`);
-  }
-  const stat = inspect(aside);
-  let text = null;
-  try { text = fs.readFileSync(aside, 'utf8'); } catch { /* unreadable: compared as such */ }
-  if (text === holder.text && stat?.mtimeMs === holder.mtimeMs) {
-    try { fs.unlinkSync(aside); } catch { /* left beside the lock; it no longer blocks anything */ }
-    report(`removed a stale lock left by a run that is no longer active (${holder.describe}): ${file}`);
-    return;
-  }
-  try { fs.linkSync(aside, file); } catch (error) {
-    // Where hard links are not supported, an exclusive copy restores it, equally refused when something is there.
-    if (error.code !== 'EEXIST') {
-      try { fs.copyFileSync(aside, file, fs.constants.COPYFILE_EXCL); } catch { /* a newer lock is there */ }
-    }
-  }
-  try { fs.unlinkSync(aside); } catch { /* left beside the lock */ }
-  throw heldError(dir, file, lockHolder(file).describe);
+function heldError(dir, file) {
+  const holder = lockHolder(file);
+  const status = holder.running === true ? 'that process is still running on this host'
+    : holder.running === false ? 'the process that took it is no longer running'
+      : `whether its process is still running is ${holder.status}`;
+  return new Error(`another run of ${KIT} may be changing the skills that use ${dir}: its lock ${file} is there `
+    + `(${holder.details}; ${status}); nothing was changed. `
+    + `If no ${KIT} run is active, delete ${file} and run again.`);
 }
 
 /**
  * Takes the run lock in one staging folder: a file created only if it does not exist, so two runs cannot both hold
- * it. A stale lock (ownership.js, lockHolder) is broken and reported. Throws, with nothing changed, when another run
- * holds it.
+ * it. Throws, with nothing changed, when the lock is there, whoever left it. A lock released between the failed
+ * creation and reading it is tried once more.
  */
-function lockStaging(dir, report) {
+function lockStaging(dir) {
   const file = path.join(dir, STAGING_LOCK_NAME);
   const content = JSON.stringify({ generatedBy: KIT, pid: process.pid, host: os.hostname(), started: new Date().toISOString() }) + '\n';
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       fs.writeFileSync(file, content, { flag: 'wx' });
       return { dir, file, content };
     } catch (error) {
       if (error.code !== 'EEXIST') throw new Error(`could not create the lock ${file} (${error.code ?? error.message}): ${writeAccess(dir)}`);
     }
-    const holder = lockHolder(file);
-    if (holder.gone) continue;
-    if (!holder.stale) throw heldError(dir, file, holder.describe);
-    breakStaleLock(dir, file, holder, report);
+    if (inspect(file) !== null) throw heldError(dir, file);
   }
-  throw new Error(`could not take the lock ${file}: another run keeps creating it; nothing was changed`);
-}
-
-/**
- * Marks a lock this run still holds as in use, between changes, so that a run on another machine sharing the folder,
- * which can judge it only by its age, does not take it for stale during a long run.
- */
-function refreshLock(lock) {
-  try {
-    if (fs.readFileSync(lock.file, 'utf8') !== lock.content) return;
-    const now = new Date();
-    fs.utimesSync(lock.file, now, now);
-  } catch { /* gone or unreadable: nothing to refresh */ }
+  throw new Error(`could not take the lock ${file}: other runs keep taking and releasing it; nothing was changed. Run again.`);
 }
 
 /** Releases a lock this run holds, never one another run has since taken, then removes the staging folder if empty. */
@@ -144,7 +102,7 @@ function unlockStaging(lock) {
  * that cannot be a staging folder (not a plain folder, no write access) is not locked: each change there fails on its
  * own and says why.
  */
-function lockStagingFolders(changes, report) {
+function lockStagingFolders(changes) {
   const dirs = [];
   for (const action of changes) {
     const dir = action.kind === 'skill' ? stagingDirFor(path.dirname(action.path))
@@ -155,7 +113,7 @@ function lockStagingFolders(changes, report) {
   try {
     for (const dir of dirs) {
       try { ensureStaging(dir); } catch { continue; }
-      locks.push(lockStaging(dir, report));
+      locks.push(lockStaging(dir));
     }
   } catch (error) {
     for (const lock of locks) unlockStaging(lock);
@@ -326,16 +284,7 @@ function removeStaged(action, ctx) {
   return 'removed';
 }
 
-/**
- * A stale lock the plan listed was broken when this run took the lock in that staging folder (lockStaging); this run's
- * own lock is there now and is released at the end of the run.
- */
-function staleLockRemoved(action, locks) {
-  if (locks.some((lock) => samePath(lock.file, action.path))) return 'removed';
-  throw new Error('the staging folder could not be locked, so the lock was left as it is');
-}
-
-function executeOne(action, ctx, locks) {
+function executeOne(action, ctx) {
   if (action.kind === 'agent') {
     const state = agentFileState(action.adapter, action.path, action.role);
     if (action.op === 'remove') {
@@ -348,26 +297,22 @@ function executeOne(action, ctx, locks) {
     fs.writeFileSync(action.path, action.content);
     return 'wrote';
   }
-  if (action.kind === 'staging') {
-    return path.basename(action.path) === STAGING_LOCK_NAME ? staleLockRemoved(action, locks) : removeStaged(action, ctx);
-  }
+  if (action.kind === 'staging') return removeStaged(action, ctx);
   return executeSkill(action, ctx);
 }
 
 /**
  * Runs every change in the plan. Returns one result per change; a failure never stops the remaining changes.
- * The staging folders the changes use are locked for the whole run, and the locks are refreshed before each change:
- * when another run holds one, this throws before changing anything. `report` receives notes about the run itself, such
- * as a stale lock that was removed.
+ * The staging folders the changes use are locked for the whole run: when another run's lock is in one, this throws
+ * before changing anything.
  */
-export function executePlan(actions, ctx, { report = () => {} } = {}) {
+export function executePlan(actions, ctx) {
   const changes = actions.filter((action) => CHANGE_OPS.includes(action.op));
-  const locks = lockStagingFolders(changes, report);
+  const locks = lockStagingFolders(changes);
   try {
     return changes.map((action) => {
-      for (const lock of locks) refreshLock(lock);
       try {
-        return { action, done: executeOne(action, ctx, locks) };
+        return { action, done: executeOne(action, ctx) };
       } catch (error) {
         return { action, error: error.message };
       }

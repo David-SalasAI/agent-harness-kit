@@ -1288,31 +1288,49 @@ test('an item that vanishes after it was moved aside is reported plainly, and no
   }
 });
 
+/** Writes a lock as another run would; `ageMinutes` sets how long ago it was taken. */
+function writeLock(file, holder, ageMinutes = 0) {
+  write(file, typeof holder === 'string' ? holder : JSON.stringify(holder));
+  const when = new Date(Date.now() - ageMinutes * 60 * 1000);
+  fs.utimesSync(file, when, when);
+}
+
+function endedPid() {
+  return spawnSync(process.execPath, ['-e', '']).pid;
+}
+
+/** The message a run stops with when another run's lock is in a staging folder. */
+function heldMessage(staging, lock, details, status) {
+  return `another run of agent-routing-kit may be changing the skills that use ${staging}: its lock ${lock} is there `
+    + `(${details}; ${status}); nothing was changed. If no agent-routing-kit run is active, delete ${lock} and run again.`;
+}
+
 test('a run holding the staging lock stops another run, which changes nothing', (t) => {
   const { home, source, copy, original, staging } = installedCopy(t);
-  fs.mkdirSync(staging);
   const lock = path.join(staging, STAGING_LOCK_NAME);
-  const held = JSON.stringify({ pid: process.pid, host: os.hostname(), started: '2026-01-01T00:00:00.000Z' });
-  fs.writeFileSync(lock, held);
+  writeLock(lock, { pid: process.pid, host: os.hostname(), started: '2026-01-01T00:00:00.000Z' });
+  const held = read(lock);
+  const details = `process ${process.pid}, host ${os.hostname()}, started 2026-01-01T00:00:00.000Z`;
   for (const args of [['apply'], ['uninstall', '--apply']]) {
     const blocked = cli(home, [...args, '--source', source]);
     assert.equal(blocked.code, 1, args[0]);
-    assert.ok(blocked.err.includes(`another run of agent-routing-kit is changing the skills that use ${staging} (process ${process.pid}, started 2026-01-01T00:00:00.000Z); nothing was changed. Wait for it to finish, then rerun. If no run is active, delete ${lock}`), blocked.err);
+    assert.equal(blocked.err, `agent-routing-kit: ${heldMessage(staging, lock, `${details}, taken less than a minute ago`, 'that process is still running on this host')}\n`);
     assert.deepEqual(snapshot(copy), original, args[0]);
     assert.equal(read(lock), held, `${args[0]}: the other run's lock is kept`);
   }
-  // Older than the stale limit, but its process is still running: still held.
-  const old = new Date(Date.now() - 11 * 60 * 1000);
-  fs.utimesSync(lock, old, old);
-  assert.equal(cli(home, ['apply', '--source', source]).code, 1);
+  // However old the lock, it is still held.
+  writeLock(lock, held, 60);
+  const old = cli(home, ['apply', '--source', source]);
+  assert.equal(old.code, 1);
+  assert.ok(old.err.includes(`${details}, taken 60 minutes ago; that process is still running on this host`), old.err);
   assert.deepEqual(snapshot(copy), original);
-  // A plan only reads: it needs no lock, and it reports the held lock with its holder, left alone, not as a leftover.
+  // A plan only reads: it needs no lock, and it lists the lock with its holder, left alone, not as a leftover.
   const planned = cli(home, ['plan', '--source', source]);
   assert.equal(planned.code, 0, planned.err);
   assert.deepEqual(planned.actions.filter((action) => action.kind === 'staging').map(({ op, name, path: file }) => ({ op, name, file })),
     [{ op: 'skip', name: STAGING_LOCK_NAME, file: lock }]);
   assert.equal(planned.ops('skip').find((action) => action.path === lock).detail,
-    `the lock of a run that may still be active (process ${process.pid}, on ${os.hostname()}, started 2026-01-01T00:00:00.000Z, last updated 11 minutes ago); left alone. While it is held, apply and uninstall --apply stop before changing these skills`);
+    `the lock of another run (${details}, taken 60 minutes ago; process running: running); left alone. While it is there, apply and uninstall --apply stop before changing these skills. If no agent-routing-kit run is active, delete it and run again`);
   assert.equal(read(lock), held);
 });
 
@@ -1330,104 +1348,60 @@ test('a second run during a replacement is stopped before it can remove the firs
   const results = executePlan(planned.actions, planned.ctx);
   t.mock.restoreAll();
   assert.equal(second.code, 1);
-  assert.match(second.err, /another run of agent-routing-kit is changing the skills/);
+  assert.match(second.err, /another run of agent-routing-kit may be changing the skills/);
   assert.equal(resultFor(results, copy).done, 'copied');
   assert.equal(read(copy, 'SKILL.md'), 'Changed.\n');
   assert.ok(!fs.existsSync(staging), 'the first run released its lock and removed the empty staging folder');
 });
 
-test('a stale lock is removed and reported; a recent one is respected', (t) => {
+test('a lock whose process has ended stops the run however old it is, and is never deleted', (t) => {
   const { home, source, copy, original, staging } = installedCopy(t);
-  fs.mkdirSync(staging);
   const lock = path.join(staging, STAGING_LOCK_NAME);
-  const ended = spawnSync(process.execPath, ['-e', '']).pid;
-  fs.writeFileSync(lock, JSON.stringify({ pid: ended, host: os.hostname(), started: '2026-01-01T00:00:00.000Z' }));
-  // Its process has ended, but the lock is recent, so it is not taken as stale.
-  assert.equal(cli(home, ['apply', '--source', source]).code, 1);
-  assert.deepEqual(snapshot(copy), original);
-  const old = new Date(Date.now() - 11 * 60 * 1000);
-  fs.utimesSync(lock, old, old);
+  const ended = endedPid();
+  writeLock(lock, { pid: ended, host: os.hostname(), started: '2026-01-01T00:00:00.000Z' }, 24 * 60);
+  const held = read(lock);
+  for (const args of [['apply'], ['uninstall', '--apply']]) {
+    const blocked = cli(home, [...args, '--source', source]);
+    assert.equal(blocked.code, 1, args[0]);
+    assert.equal(blocked.err, `agent-routing-kit: ${heldMessage(staging, lock,
+      `process ${ended}, host ${os.hostname()}, started 2026-01-01T00:00:00.000Z, taken 1440 minutes ago`,
+      'the process that took it is no longer running')}\n`);
+    assert.deepEqual(snapshot(copy), original, args[0]);
+    assert.equal(read(lock), held, `${args[0]}: the lock is kept`);
+    assert.deepEqual(fs.readdirSync(staging), [STAGING_LOCK_NAME], `${args[0]}: nothing else is in the staging folder`);
+  }
+  const planned = cli(home, ['plan', '--source', source]);
+  assert.match(planned.ops('skip').find((action) => action.path === lock).detail, /; process running: not running\); left alone\./);
+  // Deleted by hand, as the message says, the next run proceeds.
+  fs.rmSync(lock);
   const applied = cli(home, ['apply', '--source', source]);
   assert.equal(applied.code, 0, applied.err);
-  const { notes } = JSON.parse(applied.out);
-  assert.deepEqual(notes, [`removed a stale lock left by a run that is no longer active (process ${ended}, started 2026-01-01T00:00:00.000Z): ${lock}`]);
   assert.equal(read(copy, 'SKILL.md'), 'Changed.\n');
   assert.ok(!fs.existsSync(staging), 'the run released its own lock and removed the empty staging folder');
 });
 
-/** Writes a lock as another run would; `ageMinutes` sets how long ago it was last updated. */
-function writeLock(file, holder, ageMinutes = 0) {
-  write(file, JSON.stringify(holder));
-  const when = new Date(Date.now() - ageMinutes * 60 * 1000);
-  fs.utimesSync(file, when, when);
-}
-
-function endedPid() {
-  return spawnSync(process.execPath, ['-e', '']).pid;
-}
-
-test('breaking a stale lock never removes a fresh lock another run took in its place', (t) => {
+test('a lock taken on another host, or recording nothing, stops the run; whether its process runs is unknown', (t) => {
   const { home, source, copy, original, staging } = installedCopy(t);
   const lock = path.join(staging, STAGING_LOCK_NAME);
-  writeLock(lock, { pid: endedPid(), host: os.hostname(), started: '2026-01-01T00:00:00.000Z' }, 11);
-  const planned = planOnly(home, 'apply', { source });
-  const fresh = JSON.stringify({ pid: process.pid, host: os.hostname(), started: '2026-02-02T00:00:00.000Z' });
-  const readFile = fs.readFileSync;
-  let swapped = false;
-  t.mock.method(fs, 'readFileSync', function (file, ...rest) {
-    const result = readFile.call(fs, file, ...rest);
-    if (!swapped && file === lock) {
-      // This run has just judged the lock stale. Another run, judging the same stale lock, breaks it and takes its own.
-      swapped = true;
-      fs.unlinkSync(lock);
-      fs.writeFileSync(lock, fresh);
-    }
-    return result;
-  });
-  let error;
-  try { executePlan(planned.actions, planned.ctx); } catch (caught) { error = caught; }
-  t.mock.restoreAll();
-  assert.ok(swapped, 'the other run took its lock in between');
-  assert.ok(error, 'only the other run proceeds');
-  assert.equal(error.message, `another run of agent-routing-kit is changing the skills that use ${staging} (process ${process.pid}, started 2026-02-02T00:00:00.000Z); nothing was changed. Wait for it to finish, then rerun. If no run is active, delete ${lock}`);
-  assert.equal(read(lock), fresh, 'the other run\'s lock survives');
-  assert.deepEqual(fs.readdirSync(staging), [STAGING_LOCK_NAME], 'nothing else is left in the staging folder');
+  // The process ID is running on this host, but the lock was taken elsewhere, so that says nothing about its holder.
+  writeLock(lock, { pid: process.pid, host: 'another-machine', started: '2026-01-01T00:00:00.000Z' }, 11);
+  const blocked = cli(home, ['apply', '--source', source]);
+  assert.equal(blocked.code, 1);
+  assert.equal(blocked.err, `agent-routing-kit: ${heldMessage(staging, lock,
+    `process ${process.pid}, host another-machine, started 2026-01-01T00:00:00.000Z, taken 11 minutes ago`,
+    'whether its process is still running is unknown (another host)')}\n`);
+  // An empty or half-written lock is held all the same.
+  writeLock(lock, '', 3);
+  const empty = cli(home, ['apply', '--source', source]);
+  assert.equal(empty.code, 1);
+  assert.equal(empty.err, `agent-routing-kit: ${heldMessage(staging, lock,
+    'process not recorded, host not recorded, start time not recorded, taken 3 minutes ago',
+    'whether its process is still running is unknown (not recorded)')}\n`);
+  assert.equal(read(lock), '');
   assert.deepEqual(snapshot(copy), original);
 });
 
-test('plan lists a stale lock for removal, and apply or uninstall removes it even when nothing else changes', (t) => {
-  const { root, home } = sandbox(t);
-  const source = makeSource(root, ['runner']);
-  assert.equal(cli(home, ['apply', '--source', source]).code, 0);
-  const staging = path.join(home, '.claude', STAGING_DIR_NAME);
-  const lock = path.join(staging, STAGING_LOCK_NAME);
-  const ended = endedPid();
-  const holder = { pid: ended, host: os.hostname(), started: '2026-01-01T00:00:00.000Z' };
-  writeLock(lock, holder, 11);
-  const planned = cli(home, ['plan', '--source', source]);
-  assert.equal(planned.code, 0, planned.err);
-  assert.deepEqual(planned.ops('remove').map(({ kind, name, path: file, detail }) => ({ kind, name, file, detail })), [{
-    kind: 'staging', name: STAGING_LOCK_NAME, file: lock,
-    detail: `a stale lock left by a run that is no longer active (process ${ended}, on ${os.hostname()}, started 2026-01-01T00:00:00.000Z, last updated 11 minutes ago)`,
-  }]);
-  assert.equal(planned.actions.filter((action) => !['ok', 'remove'].includes(action.op)).length, 0, 'nothing else changes');
-  const applied = cli(home, ['apply', '--source', source]);
-  assert.equal(applied.code, 0, applied.err);
-  assert.equal(applied.actions.find((action) => action.path === lock).done, 'removed');
-  assert.deepEqual(JSON.parse(applied.out).notes, [`removed a stale lock left by a run that is no longer active (process ${ended}, started 2026-01-01T00:00:00.000Z): ${lock}`]);
-  assert.ok(!fs.existsSync(staging), 'the stale lock and the empty staging folder are gone');
-
-  // Nothing installed at all: uninstall --apply has only the stale lock to remove.
-  const empty = sandbox(t).home;
-  const emptyLock = path.join(empty, '.claude', STAGING_DIR_NAME, STAGING_LOCK_NAME);
-  writeLock(emptyLock, holder, 11);
-  const uninstalled = cli(empty, ['uninstall', '--apply', '--source', source]);
-  assert.equal(uninstalled.code, 0, uninstalled.err);
-  assert.deepEqual(uninstalled.ops('remove').map((action) => action.path), [emptyLock]);
-  assert.ok(!fs.existsSync(path.dirname(emptyLock)));
-});
-
-test('plan names the holder of a recent lock and leaves it alone, as does an apply with nothing else to change', (t) => {
+test('plan names the holder of a lock taken on another host and leaves it alone, as does an apply with nothing else to change', (t) => {
   const { root, home } = sandbox(t);
   const source = makeSource(root, ['runner']);
   assert.equal(cli(home, ['apply', '--source', source]).code, 0);
@@ -1439,54 +1413,10 @@ test('plan names the holder of a recent lock and leaves it alone, as does an app
   assert.equal(planned.code, 0, planned.err);
   assert.deepEqual(planned.ops('remove'), []);
   assert.equal(planned.ops('skip').find((action) => action.path === lock).detail,
-    `the lock of a run that may still be active (process ${ended}, on another-machine, started 2026-01-01T00:00:00.000Z, last updated 2 minutes ago); left alone. While it is held, apply and uninstall --apply stop before changing these skills`);
+    `the lock of another run (process ${ended}, host another-machine, started 2026-01-01T00:00:00.000Z, taken 2 minutes ago; process running: unknown (another host)); left alone. While it is there, apply and uninstall --apply stop before changing these skills. If no agent-routing-kit run is active, delete it and run again`);
   assert.equal(cli(home, ['apply', '--source', source]).code, 0);
+  assert.equal(cli(home, ['uninstall', '--apply', '--source', source]).code, 1, 'removing the skills needs that folder');
   assert.equal(read(lock), held);
-});
-
-test('a lock taken on another machine is judged by its age alone, whatever runs here under its process ID', (t) => {
-  const { home, source, copy, original, staging } = installedCopy(t);
-  const lock = path.join(staging, STAGING_LOCK_NAME);
-  // The process ID is running on this machine, but the lock was taken elsewhere, so that says nothing about its holder.
-  const holder = { pid: process.pid, host: 'another-machine', started: '2026-01-01T00:00:00.000Z' };
-  writeLock(lock, holder, 2);
-  const blocked = cli(home, ['apply', '--source', source]);
-  assert.equal(blocked.code, 1);
-  assert.ok(blocked.err.includes(`(process ${process.pid}, on another-machine, started 2026-01-01T00:00:00.000Z)`), blocked.err);
-  assert.deepEqual(snapshot(copy), original);
-  writeLock(lock, holder, 11);
-  const applied = cli(home, ['apply', '--source', source]);
-  assert.equal(applied.code, 0, applied.err);
-  assert.deepEqual(JSON.parse(applied.out).notes, [`removed a stale lock left by a run that is no longer active (process ${process.pid}, on another-machine, started 2026-01-01T00:00:00.000Z): ${lock}`]);
-  assert.equal(read(copy, 'SKILL.md'), 'Changed.\n');
-});
-
-test('the locks a run holds are refreshed between changes, so a long run is not taken for stale', (t) => {
-  const { home, source, staging } = installedCopy(t);
-  const lock = path.join(staging, STAGING_LOCK_NAME);
-  const planned = planOnly(home, 'apply', { source });
-  const skillChanges = planned.actions.filter((action) => action.kind === 'skill' && action.op === 'copy');
-  assert.equal(skillChanges.length, 2, 'two changes, in two skills folders');
-  const copyFile = fs.copyFileSync;
-  let backdated = null;
-  let later = null;
-  t.mock.method(fs, 'copyFileSync', function (from, to, mode) {
-    if (backdated === null) {
-      // During the first change, the lock looks an hour old, as it would to a machine whose clock runs ahead.
-      const old = new Date(Date.now() - 60 * 60 * 1000);
-      fs.utimesSync(lock, old, old);
-      backdated = fs.statSync(lock).mtimeMs;
-    } else if (later === null && !String(to).startsWith(staging)) {
-      later = fs.statSync(lock).mtimeMs;
-    }
-    return copyFile.call(fs, from, to, mode);
-  });
-  const results = executePlan(planned.actions, planned.ctx);
-  t.mock.restoreAll();
-  assert.deepEqual(results.map((result) => result.error).filter(Boolean), []);
-  assert.ok(backdated !== null && later !== null, 'both changes copied files');
-  assert.ok(later > backdated + 30 * 60 * 1000, `the lock was refreshed before the second change (${new Date(backdated).toISOString()} -> ${new Date(later).toISOString()})`);
-  assert.ok(!fs.existsSync(staging));
 });
 
 test('a run releases only its own lock, never one another run has put in its place', (t) => {
@@ -1520,7 +1450,7 @@ test('locks already taken are released when a later staging folder is held by an
   const planned = planOnly(home, 'apply', { source });
   const order = planned.actions.filter((action) => action.kind === 'skill' && action.op === 'copy').map((action) => action.path);
   assert.deepEqual(order, [copy, agentsCopy], 'the folder held by another run is locked second');
-  assert.throws(() => executePlan(planned.actions, planned.ctx), /another run of agent-routing-kit is changing the skills/);
+  assert.throws(() => executePlan(planned.actions, planned.ctx), /another run of agent-routing-kit may be changing the skills/);
   assert.ok(!fs.existsSync(staging), 'the lock already taken was released and its empty staging folder removed');
   assert.equal(read(agentsLock), held);
   assert.deepEqual(snapshot(copy), original);
