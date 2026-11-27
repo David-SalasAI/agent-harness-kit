@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { matchesManifest, sourceManifest } from './files.js';
-import { NAME_PATTERN, toLf } from './format.js';
+import { KIT, NAME_PATTERN, toLf } from './format.js';
 import {
   PLUGIN_MANIFEST, SKILL_MARKER_FILE, STAGING_LOCK_NAME, agentFileState, inspect, isInside, lockHolder, lstatOrNull,
   pluginBlock, pluginManifestState, realPath, samePath, skillState, stagingDirFor, stagingItemState,
@@ -189,7 +189,7 @@ function planSkills(ctx, actions, blocked) {
 
 /**
  * Items an interrupted or partly failed run left in a staging folder: the kit's are removed, anything else reported.
- * The run lock is judged as the executor judges it: a stale one is removed, one in use is reported with its holder.
+ * The run lock is never removed: it is listed as left alone, with what it records about its holder.
  */
 function planStaging(ctx, staging, harnesses, actions) {
   const stat = inspect(staging);
@@ -213,21 +213,15 @@ function planStaging(ctx, staging, harnesses, actions) {
   }
 }
 
-/**
- * A stale lock is removed when a run takes the lock (src/apply.js, lockStaging); listing it as a change makes apply
- * and uninstall --apply take that lock, and so remove it, even when nothing else in the folder changes.
- */
+/** Another run's lock, listed with its holder; while it is there, apply and uninstall --apply stop (src/apply.js). */
 function planLock(action, actions) {
   const holder = lockHolder(action.path);
   if (holder.gone) return;
-  if (holder.stale) {
-    actions.push({ ...action, op: 'remove', detail: `a stale lock left by a run that is no longer active (${holder.who})` });
-  } else {
-    actions.push({
-      ...action, op: 'skip',
-      detail: `the lock of a run that may still be active (${holder.who}); left alone. While it is held, apply and uninstall --apply stop before changing these skills`,
-    });
-  }
+  actions.push({
+    ...action, op: 'skip',
+    detail: `the lock of another run (${holder.details}; process running: ${holder.status}); left alone. While it is there, `
+      + `apply and uninstall --apply stop before changing these skills. If no ${KIT} run is active, delete it and run again`,
+  });
 }
 
 function forced(state) {

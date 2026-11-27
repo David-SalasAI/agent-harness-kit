@@ -147,7 +147,7 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
   return { ctx, paths, scope, sourceRoot, warnings, configFound: config !== null, actions: [...skipped, ...buildPlan(ctx)] };
 }
 
-function render(run, results, applied, command, notes = []) {
+function render(run, results, applied, command) {
   const lines = [];
   const outcome = new Map((results ?? []).map((result) => [result.action, result]));
   lines.push(`agent-routing-kit ${command}${applied ? '' : ' (plan only: nothing is changed)'}`);
@@ -155,7 +155,6 @@ function render(run, results, applied, command, notes = []) {
   lines.push(`  scope   ${run.scope}${run.scope === 'project' ? ` (${run.paths.project})` : ''}`);
   lines.push(`  config  ${run.paths.configPath}${run.configFound ? '' : run.warnings.length ? ' (not used: built-in defaults)' : ' (not found: built-in defaults)'}`);
   for (const warning of run.warnings) lines.push(`  warning ${warning}`);
-  for (const note of notes) lines.push(`  note    ${note}`);
   let heading;
   for (const action of run.actions) {
     const titles = action.harnesses.map((id) => allAdapters.find((adapter) => adapter.id === id).title).join(', ');
@@ -201,13 +200,12 @@ export function run(argv, io = {}) {
       command, options: values, env: io.env ?? process.env, cwd: io.cwd ?? process.cwd(),
       platform: io.platform ?? process.platform, osHome: io.osHome ?? os.homedir(),
     });
-    const notes = [];
-    const results = applied ? executePlan(prepared.actions, prepared.ctx, { report: (note) => notes.push(note) }) : null;
+    const results = applied ? executePlan(prepared.actions, prepared.ctx) : null;
     if (values.json) {
       const outcome = new Map((results ?? []).map((result) => [result.action, result]));
       out(JSON.stringify({
         command, applied, scope: prepared.scope, source: prepared.sourceRoot,
-        config: prepared.paths.configPath, configFound: prepared.configFound, warnings: prepared.warnings, notes,
+        config: prepared.paths.configPath, configFound: prepared.configFound, warnings: prepared.warnings,
         actions: prepared.actions.map((action) => ({
           op: action.op, kind: action.kind, harnesses: action.harnesses, name: action.role ?? action.name,
           path: action.path, detail: action.detail,
@@ -215,7 +213,7 @@ export function run(argv, io = {}) {
         })),
       }, null, 2) + '\n');
     } else {
-      out(render(prepared, results, applied, command, notes));
+      out(render(prepared, results, applied, command));
     }
     return results?.some((result) => result.error) ? 1 : 0;
   } catch (error) {
