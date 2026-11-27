@@ -83,8 +83,9 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
   const notInstalled = scope === 'user' && wanted.length === 0
     ? allAdapters.filter((adapter) => !isDirectory(paths.homes[adapter.id])).map((adapter) => adapter.id)
     : [];
+  const userOnly = scope === 'project' ? allAdapters.filter((adapter) => adapter.userScopeOnly) : [];
   const adapters = (wanted.length ? allAdapters.filter((adapter) => wanted.includes(adapter.id)) : allAdapters)
-    .filter((adapter) => !notInstalled.includes(adapter.id));
+    .filter((adapter) => !notInstalled.includes(adapter.id) && !userOnly.includes(adapter));
 
   let skillsMode = requested;
   let copyReason;
@@ -125,7 +126,10 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
   const skipped = notInstalled.map((id) => ({
     op: 'skip', kind: 'harness', harnesses: [id], name: id, path: paths.homes[id],
     detail: 'skipped: not installed (name it with --harness to install anyway)',
-  }));
+  })).concat(userOnly.map((adapter) => ({
+    op: 'skip', kind: 'harness', harnesses: [adapter.id], name: adapter.id, path: paths.homes[adapter.id],
+    detail: 'skipped: this harness supports user scope only',
+  })));
   return { ctx, paths, scope, sourceRoot, warnings, configFound: config !== null, actions: [...skipped, ...buildPlan(ctx)] };
 }
 

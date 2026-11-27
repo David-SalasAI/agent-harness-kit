@@ -39,7 +39,9 @@ export function resolvePaths({ options, env, platform, osHome, cwd, adapters }) 
     const fromEnv = adapter.homeEnv ? variable(adapter.homeEnv) : undefined;
     if (own !== undefined) homes[adapter.id] = abs(own);
     else if (givenHome === undefined && fromEnv !== undefined) homes[adapter.id] = abs(fromEnv);
-    else homes[adapter.id] = path.join(home, adapter.homeDirName);
+    else homes[adapter.id] = adapter.defaultHome && givenHome === undefined
+      ? adapter.defaultHome({ home, platform, env })
+      : path.join(home, adapter.homeDirName);
   }
 
   const skillsFlag = flag('agents-skills-dir');

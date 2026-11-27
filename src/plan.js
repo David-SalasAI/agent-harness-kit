@@ -45,20 +45,35 @@ export function isEphemeralSource(sourceRoot, tmpdir = os.tmpdir()) {
   return cached(sourceRoot) || cached(real) || isInside(sourceRoot, tmpdir) || isInside(real, realPath(tmpdir));
 }
 
+/**
+ * What each adapter writes: one file per role, or, for an adapter with a `bundle` (a harness that has no agent files,
+ * such as Hermes Agent), one file for all roles. Returns { role: { name }, tier, effort, model, content, detail? } items.
+ */
+function agentUnits(ctx, adapter, table) {
+  const resolved = ctx.roles.map((role) => {
+    const tier = ctx.settings.roles[role.name]?.tier ?? role.tier;
+    const effort = resolveEffort(table, ctx.settings.roles[role.name]?.effort ?? role.effort);
+    return { role, tier, effort, model: resolveModel(table, tier, adapter.id) };
+  });
+  if (!adapter.bundle) return resolved.map((unit) => ({ ...unit, content: adapter.render(unit) }));
+  const content = adapter.renderBundle({
+    entries: resolved, skillsDir: ctx.locations[adapter.id].skillsDir,
+    mid: { model: resolveModel(table, 'mid', adapter.id), effort: resolveEffort(table, 'medium') },
+  });
+  return [{ role: { name: adapter.bundle.name }, content, detail: adapter.bundle.detail }];
+}
+
 function planAgents(ctx, actions) {
   for (const adapter of ctx.adapters) {
     const { agentsDir } = ctx.locations[adapter.id];
     const table = ctx.settings.harnesses[adapter.id];
     const current = new Set();
-    for (const role of ctx.uninstall ? [] : ctx.roles) {
-      const tier = ctx.settings.roles[role.name]?.tier ?? role.tier;
-      const effort = resolveEffort(table, ctx.settings.roles[role.name]?.effort ?? role.effort);
-      const model = resolveModel(table, tier, adapter.id);
+    for (const unit of ctx.uninstall ? [] : agentUnits(ctx, adapter, table)) {
+      const { role, tier, effort, model, content } = unit;
       const file = path.join(agentsDir, role.name + adapter.agentExtension);
-      const content = adapter.render({ role, model, effort });
       const action = {
         kind: 'agent', harnesses: [adapter.id], adapter, role: role.name, path: file, content,
-        detail: `${role.name}: tier ${tier}, model ${model ?? 'left to the harness'}, effort ${effort ?? 'not set'}`,
+        detail: unit.detail ?? `${role.name}: tier ${tier}, model ${model ?? 'left to the harness'}, effort ${effort ?? 'not set'}`,
       };
       current.add(role.name);
       const state = agentFileState(adapter, file, role.name);

@@ -19,6 +19,10 @@ import { parseRole } from '../src/roles.js';
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROLES = ['architect', 'implementer', 'researcher', 'reviewer', 'runner'];
 const HOMES = ['.claude', '.codex', '.copilot'];
+// The tests in this file predate the Antigravity and Hermes adapters (test/adapters.test.js); they act on the original three.
+const ORIGINAL_HARNESSES = 'claude,codex,copilot';
+// Uninstall selects every harness, because the skills folders also serve the newer ones and are kept for an unselected reader.
+const ALL_HARNESSES = 'claude,codex,copilot,antigravity,hermes';
 
 /** Removes a scratch folder: every link inside it first (never followed), then the rest. */
 function removeScratch(root) {
@@ -41,11 +45,14 @@ function sandbox(t, { homes = HOMES } = {}) {
  * Runs the CLI in-process against the scratch home; returns the exit code, output and parsed --json actions.
  * Skills are copied unless the test names --skills, so only tests about linking create links.
  */
-function cli(home, args, env = {}) {
+function cli(home, rawArgs, env = {}) {
+  // The sentinel '--no-default-harness' leaves the harness selection to the CLI's own default (installed ones).
+  const args = rawArgs.filter((arg) => arg !== '--no-default-harness');
   let out = '';
   let err = '';
   const skills = args.some((arg) => arg === '--skills' || arg.startsWith('--skills=')) ? [] : ['--skills', 'copy'];
-  const code = run([...args, ...skills, '--home', home, '--json'], {
+  const harness = rawArgs.includes('--no-default-harness') || args.includes('--harness') ? [] : ['--harness', args.includes('uninstall') ? ALL_HARNESSES : ORIGINAL_HARNESSES];
+  const code = run([...args, ...skills, ...harness, '--home', home, '--json'], {
     env, osHome: home, cwd: home, stdout: (text) => { out += text; }, stderr: (text) => { err += text; },
   });
   const actions = code === 0 || out ? JSON.parse(out || '{"actions":[]}').actions : [];
@@ -55,7 +62,7 @@ function cli(home, args, env = {}) {
 
 /** Plans in-process without executing, so a test can change the disk between planning and execution. */
 function planOnly(home, command, options = {}) {
-  return prepare({ command, options: { home, skills: 'copy', ...options }, env: {}, cwd: home, osHome: home });
+  return prepare({ command, options: { home, skills: 'copy', harness: [command === 'uninstall' ? ALL_HARNESSES : ORIGINAL_HARNESSES], ...options }, env: {}, cwd: home, osHome: home });
 }
 
 function write(file, text) {
@@ -658,21 +665,21 @@ test('project scope writes into the repository, copies skills, and leaves the ho
 
 test('at user scope a harness without a home folder is skipped unless named with --harness', (t) => {
   const { home } = sandbox(t, { homes: [] });
-  const empty = cli(home, ['plan']);
+  const empty = cli(home, ['plan', '--no-default-harness']);
   assert.equal(empty.code, 0);
   assert.deepEqual(empty.actions.map((action) => [action.op, action.kind, action.name]),
-    [['skip', 'harness', 'claude'], ['skip', 'harness', 'codex'], ['skip', 'harness', 'copilot']]);
+    ['claude', 'codex', 'copilot', 'antigravity', 'hermes'].map((id) => ['skip', 'harness', id]));
   for (const action of empty.actions) assert.equal(action.detail, 'skipped: not installed (name it with --harness to install anyway)');
   assert.deepEqual(allFiles(home), []);
 
   fs.mkdirSync(path.join(home, '.codex'));
-  const partial = cli(home, ['apply']);
-  assert.deepEqual(partial.ops('skip').map((action) => action.name), ['claude', 'copilot']);
+  const partial = cli(home, ['apply', '--no-default-harness']);
+  assert.deepEqual(partial.ops('skip').map((action) => action.name), ['claude', 'copilot', 'antigravity', 'hermes']);
   assert.ok(fs.existsSync(path.join(home, '.codex', 'agents', 'runner.toml')));
   assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'routing-kit-placeholder')));
   assert.ok(!fs.existsSync(path.join(home, '.claude')) && !fs.existsSync(path.join(home, '.copilot')));
   // Copilot shares the skills folder; while it is not installed, uninstall keeps the folder and says why.
-  const kept = cli(home, ['uninstall', '--apply']);
+  const kept = cli(home, ['uninstall', '--apply', '--no-default-harness']);
   assert.match(kept.actions.find((action) => action.kind === 'skill').detail, /also serves copilot \(not installed; name it with --harness/);
 
   const named = cli(home, ['apply', '--harness', 'copilot']);
@@ -681,7 +688,7 @@ test('at user scope a harness without a home folder is skipped unless named with
   const elsewhere = path.join(path.dirname(home), 'claude-elsewhere');
   fs.mkdirSync(elsewhere);
   assert.ok(cli(home, ['plan', '--claude-home', elsewhere]).ops('write').some((action) => action.path.startsWith(elsewhere)));
-  cli(home, ['uninstall', '--apply', '--harness', 'claude,codex,copilot']);
+  cli(home, ['uninstall', '--apply', '--harness', ALL_HARNESSES]);
   assert.deepEqual(fs.readdirSync(path.join(home, '.agents', 'skills')), []);
 });
 

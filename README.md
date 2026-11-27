@@ -15,7 +15,7 @@ Routing happens at two levels:
 
 ## The approach
 
-- **Roles.** A small set of roles, each with one job: `runner` (scripted commands), `researcher` (sources and reading), `implementer` (changes to a settled design), `reviewer` (fresh-context review) and `architect` (design-first work). The runner and reviewer must not edit files. Only Claude Code enforces this: their agent files withhold its file-editing tools (Write and Edit; they keep the shell). In Codex and Copilot the restriction is in their instructions only.
+- **Roles.** A small set of roles, each with one job: `runner` (scripted commands), `researcher` (sources and reading), `implementer` (changes to a settled design), `reviewer` (fresh-context review) and `architect` (design-first work). The runner and reviewer must not edit files. Claude Code and Antigravity enforce this: their agent files withhold the file-editing tools (Claude Code: Write and Edit; Antigravity: `edit_file` and `write_file`; both keep the shell). In Codex, Copilot and Hermes Agent the restriction is in the role's instructions only.
 - **Tiers, not models.** Each role maps to a tier: light, mid, top, or *harness-chosen*. Each harness adapter maps tiers to its own model IDs in one data file, so a new model release means editing one line.
 - **Harness-chosen is a normal setting.** Some harnesses route models automatically (for example GitHub Copilot's automatic model selection). An adapter can leave the model unpinned and let the harness decide.
 - **The user always wins.** An explicit model or effort instruction in the prompt overrides every role and default.
@@ -37,7 +37,7 @@ Once published, the same commands run as `npx agent-routing-kit plan`.
 
 | Option | Effect |
 |---|---|
-| `--harness claude,codex,copilot` | The harnesses to act on. Default at user scope: those whose home folder exists (`~/.claude`, `~/.codex`, `~/.copilot`, or the folder their `--<id>-home` flag or environment variable names); the others are reported as "skipped: not installed". Naming a harness installs it even when its folder is absent. Default at project scope: all three |
+| `--harness claude,codex,copilot,antigravity,hermes` | The harnesses to act on. Default at user scope: those whose home folder exists (`~/.claude`, `~/.codex`, `~/.copilot`, `~/.gemini`, Hermes' home, or the folder their `--<id>-home` flag or environment variable names); the others are reported as "skipped: not installed". Naming a harness installs it even when its folder is absent. Default at project scope: all except Hermes Agent, which supports user scope only |
 | `--scope user` or `--scope project` | Install for you (default), or into a repository so the roles travel with it (`--project <dir>`, default: the current folder) |
 | `--skills auto`, `link` or `copy` | Link skills where that is sound (a junction on Windows, a symbolic link elsewhere), otherwise copy. `auto` links only from a stable source: a source inside `node_modules`, a package cache or the temporary folder is copied |
 | `--force` | Also replace or remove skill copies you edited since they were installed. It acts only on the kit's own copy folders, including anything you added inside them; never on other files or folders |
@@ -77,8 +77,13 @@ Agent files are regenerated: edit the role source or the overrides, not the gene
 | Claude Code | built | Agent files with model and effort per role; user and project scope |
 | OpenAI Codex | built | Custom agents with model and reasoning effort per role; user and project scope |
 | GitHub Copilot | built | Custom agents for the Copilot CLI and Copilot in VS Code; model left to Copilot by default; project scope not yet confirmed by a real run in VS Code |
-| Antigravity | later | |
-| Hermes Agent | later | |
+| Google Antigravity | built (experimental until verified in its agents list) | Subagent files in `~/.gemini/config/agents` (user) and `.agents/agents` (project) with an explicit tool list derived from each role (enforced: the reviewer cannot edit), model `flash`, `pro` or `inherit`, no effort. Skills come from the shared `~/.agents/skills`, which it reads |
+| Hermes Agent | built: skills and routing config to merge | Hermes has no file-defined agents. The kit writes one file, `routing.agent-routing-kit.yaml`, in the Hermes home for you to merge into `config.yaml`: the shared skills folder and one delegation route per role. It never edits `config.yaml` and installs nothing into Hermes. User scope only |
+
+### Antigravity and Hermes Agent notes
+
+- **Antigravity** loads at most 20,000 tokens of customization and drops skills that exceed it, so keep skill descriptions short. The kit installs skills once, in the shared `~/.agents/skills` that Antigravity, Codex and Copilot all read; it never writes `~/.gemini/config/skills`, where they would appear twice. Add `antigravity-tools: read_file, run_command` (native names) to a role to override its derived tool list.
+- **Hermes Agent** routes per task through the official `advanced-delegation` plugin, which you install yourself (`hermes plugins install advanced-delegation`, Hermes 0.22.5 or newer). The generated file also carries a commented single-model fallback for use without the plugin. The default models are OpenRouter slugs: check them against your own OpenRouter model list, and in the tier table write `provider::model` (for example `openai-codex::gpt-6.2-sol`) to use another provider. The `session` tier writes no route, so the child inherits the session's model. OpenRouter's automatic router (`openrouter/auto`) is a possible harness-chosen setting, but it is untested and never a default.
 
 Model families such as Kimi are not harnesses. They enter through the tier tables of harnesses that accept other providers.
 
