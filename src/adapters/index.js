@@ -26,7 +26,8 @@
 //   bundle          { name, detail }: one file <agentsDir>/<name><agentExtension> for all roles, made by
 //   renderBundle({ entries, skillsDir, mid }) -> file text; entries are { role, tier, model, effort }, mid is the mid tier
 // Optional, for a harness that receives everything as one plugin the kit owns (Antigravity):
-//   plugin          { name, render() -> manifest text, isGenerated(text) -> true only for the kit's manifest }; locations
+//   plugin          { name, render() -> manifest text, isGenerated(text) -> true only for the kit's manifest,
+//                   looksGenerated(text) -> true for a manifest that no longer parses but still names the kit }; locations
 //                   then also returns pluginDir, holding <pluginDir>/plugin.json, and agentsDir and skillsDir inside it.
 //                   The plugin folder is left alone entirely when its manifest is not the kit's (src/ownership.js)
 import claude from './claude.js';

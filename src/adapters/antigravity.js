@@ -42,9 +42,29 @@ function renderManifest() {
   }, null, 2) + '\n';
 }
 
+/** The manifest's text as JSON.parse should see it: a leading byte-order mark (an editor may add one) dropped. */
+function manifestJson(text) {
+  return toLf(text).replace(/^\uFEFF/, '');
+}
+
 /** True only for a manifest this kit generated: valid JSON whose `generatedBy` is exactly the kit's name. */
 function isGeneratedManifest(text) {
-  try { return JSON.parse(toLf(text))?.generatedBy === KIT; } catch { return false; }
+  try { return JSON.parse(manifestJson(text))?.generatedBy === KIT; } catch { return false; }
+}
+
+const KIT_VALUE = (key) => new RegExp(`"${key}"\\s*:\\s*"${KIT.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')}"`);
+
+/**
+ * True for a manifest that no longer parses as JSON (comments added, for example) but still names the kit as
+ * `generatedBy` or `name`: most likely the kit's own, edited. It is still left alone, but reported as such.
+ */
+function looksGeneratedManifest(text) {
+  try {
+    JSON.parse(manifestJson(text));
+    return false;
+  } catch {
+    return KIT_VALUE('generatedBy').test(text) || KIT_VALUE('name').test(text);
+  }
 }
 
 const list = (value) => value.split(',').map((item) => item.trim()).filter(Boolean);
@@ -82,7 +102,7 @@ export default {
   // Antigravity skips linked skill folders, so the kit always copies into the plugin, whatever --skills says.
   skillsMode: 'copy',
   skillsModeReason: 'copied, not linked: Antigravity does not load linked skills',
-  plugin: { name: PLUGIN_NAME, render: renderManifest, isGenerated: isGeneratedManifest },
+  plugin: { name: PLUGIN_NAME, render: renderManifest, isGenerated: isGeneratedManifest, looksGenerated: looksGeneratedManifest },
 
   locations({ scope, home, project }) {
     const pluginDir = scope === 'project'

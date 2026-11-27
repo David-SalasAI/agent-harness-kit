@@ -9,10 +9,11 @@ import { fileURLToPath } from 'node:url';
 import antigravity, { MODELS, NATIVE_TOOLS, nativeTools } from '../src/adapters/antigravity.js';
 import hermes, { parseRoute } from '../src/adapters/hermes.js';
 import { adapters } from '../src/adapters/index.js';
-import { run } from '../src/cli.js';
+import { executePlan } from '../src/apply.js';
+import { prepare, run } from '../src/cli.js';
 import { UsageError } from '../src/errors.js';
 import { walk } from '../src/files.js';
-import { removeLink } from '../src/ownership.js';
+import { pluginManifestState, removeLink, samePath, STAGING_DIR_NAME, STAGING_LOCK_NAME } from '../src/ownership.js';
 import { resolvePaths } from '../src/paths.js';
 import { loadRoles } from '../src/roles.js';
 
@@ -183,8 +184,8 @@ test('Antigravity: a plugin.json the kit did not generate is never overwritten, 
   const { home } = sandbox(t);
   const plugin = pluginDir(home);
   fs.mkdirSync(plugin, { recursive: true });
-  // The kit's own name, but no marker: another plugin that happens to use this folder.
-  const theirs = '{\n  // another plugin\n  "name": "agent-routing-kit",\n  "description": "not the kit"\n}\n';
+  // No marker: another plugin that happens to use this folder (JSONC, with a comment).
+  const theirs = '{\n  // another plugin\n  "name": "another-plugin",\n  "description": "not the kit"\n}\n';
   fs.writeFileSync(path.join(plugin, 'plugin.json'), theirs);
   for (const command of [['plan'], ['apply'], ['uninstall', '--apply']]) {
     const result = cli(home, [...command, '--harness', 'antigravity']);
@@ -235,6 +236,242 @@ test('Antigravity: a plugin folder that is a link is left alone, and nothing is 
   assert.deepEqual(result.actions.filter((action) => action.kind === 'plugin').map((action) => action.op), ['skip']);
   assert.match(result.actions.find((action) => action.kind === 'plugin').detail, /not a plain folder/);
   assert.deepEqual(fs.readdirSync(elsewhere), []);
+});
+
+test('Antigravity: a plugin.json that names the kit but no longer parses is reported as edited, and left alone', (t) => {
+  const { home } = sandbox(t);
+  assert.equal(cli(home, ['apply', '--harness', 'antigravity']).code, 0);
+  const manifest = path.join(pluginDir(home), 'plugin.json');
+  for (const edited of [`// my note\n${fs.readFileSync(manifest, 'utf8')}`, '{\n  // mine\n  "name": "agent-routing-kit"\n}\n']) {
+    fs.writeFileSync(manifest, edited);
+    const before = snapshot(pluginDir(home));
+    for (const command of [['plan'], ['apply'], ['uninstall', '--apply']]) {
+      const result = cli(home, [...command, '--harness', 'antigravity']);
+      assert.equal(result.code, 0, result.err);
+      assert.deepEqual(result.actions.filter((action) => action.op !== 'skip'), [], `${command.join(' ')}: no change planned`);
+      assert.match(result.actions.find((action) => action.kind === 'plugin').detail,
+        /plugin\.json looks like this kit's but was edited \(for example comments added\); restore it, or remove the plugin folder by hand/);
+    }
+    assert.deepEqual(snapshot(pluginDir(home)), before);
+  }
+});
+
+test('Antigravity: a plugin.json that an editor saved with a byte-order mark is still the kit\'s, and is regenerated', (t) => {
+  const { home } = sandbox(t);
+  assert.equal(cli(home, ['apply', '--harness', 'antigravity']).code, 0);
+  const manifest = path.join(pluginDir(home), 'plugin.json');
+  const generated = fs.readFileSync(manifest, 'utf8');
+  fs.writeFileSync(manifest, `\uFEFF${generated}`);
+  const result = cli(home, ['apply', '--harness', 'antigravity']);
+  assert.equal(result.code, 0, result.err);
+  assert.deepEqual(result.actions.filter((action) => action.op !== 'ok').map((action) => [action.op, action.name]), [['write', 'plugin.json']]);
+  assert.equal(fs.readFileSync(manifest, 'utf8'), generated);
+});
+
+/** Plans in process, without running the plan, so a test can change the disk before executePlan runs it. */
+function planned(home, command) {
+  return prepare({ command, options: { home, skills: 'copy', harness: ['antigravity'] }, env: {}, cwd: home, osHome: home });
+}
+
+/** Installs the plugin, then edits every agent file and removes the skill copy, so the next apply changes all of them. */
+function installedPlugin(t) {
+  const { root, home } = sandbox(t);
+  assert.equal(cli(home, ['apply', '--harness', 'antigravity']).code, 0);
+  const plugin = pluginDir(home);
+  return { root, home, plugin, manifest: path.join(plugin, 'plugin.json'), agents: path.join(plugin, 'agents'), skills: path.join(plugin, 'skills') };
+}
+
+function staleEverything({ agents, skills }) {
+  for (const role of ROLES) fs.appendFileSync(path.join(agents, `${role}.md`), 'my edit\n');
+  fs.rmSync(path.join(skills, 'routing-kit-placeholder'), { recursive: true });
+}
+
+/**
+ * Renames a folder the test just filled. On Windows a scanner or indexer briefly opens files just written, and a folder
+ * holding an open file cannot be renamed (EPERM), so the rename is retried for up to about two seconds there.
+ */
+function renameFolder(from, to) {
+  for (let attempt = 0; ; attempt += 1) {
+    try { return fs.renameSync(from, to); } catch (error) {
+      if (process.platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code) || attempt >= 20) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
+}
+
+function fsError(code) {
+  return Object.assign(new Error(`${code}: injected failure`), { code });
+}
+
+const THEIRS = '{ "name": "another-plugin" }\n';
+
+test('executor: a foreign plugin.json that appears after the plan stops every change into the plugin, on apply and on uninstall', (t) => {
+  const { home, plugin, manifest, agents, skills } = installedPlugin(t);
+  const generated = fs.readFileSync(manifest, 'utf8');
+
+  // The manifest is up to date when planned, so the plan holds no manifest change: each agent and skill checks again.
+  staleEverything({ agents, skills });
+  let run1 = planned(home, 'apply');
+  assert.deepEqual(run1.actions.filter((action) => action.kind === 'plugin').map((action) => action.op), ['ok'], 'no manifest change planned');
+  let before = snapshot(agents);
+  fs.writeFileSync(manifest, THEIRS);
+  let results = executePlan(run1.actions, run1.ctx);
+  assert.equal(results.length, ROLES.length + 1);
+  for (const result of results) assert.match(result.error, /changed since it was planned.*another plugin/, result.action.path);
+  assert.equal(fs.readFileSync(manifest, 'utf8'), THEIRS);
+  assert.deepEqual(snapshot(agents), before);
+  assert.deepEqual(fs.readdirSync(skills), []);
+
+  // The manifest is planned for rewriting: it is refused, and nothing else is installed into that plugin.
+  fs.writeFileSync(manifest, generated.replace('"generatedBy"', '"extra": 1,\n  "generatedBy"'));
+  run1 = planned(home, 'apply');
+  assert.deepEqual(run1.actions.filter((action) => action.kind === 'plugin' && action.op === 'write').length, 1);
+  fs.writeFileSync(manifest, THEIRS);
+  results = executePlan(run1.actions, run1.ctx);
+  assert.match(results.find((result) => result.action.kind === 'plugin').error, /no longer this kit's/);
+  for (const result of results.filter((item) => item.action.kind !== 'plugin')) {
+    assert.equal(result.error, 'the plugin\'s manifest could not be written; nothing else was installed into it', result.action.path);
+  }
+  assert.equal(fs.readFileSync(manifest, 'utf8'), THEIRS);
+  assert.deepEqual(snapshot(agents), before);
+  assert.deepEqual(fs.readdirSync(skills), []);
+
+  // Uninstall: nothing of the kit's is removed from the folder once it is another plugin.
+  fs.writeFileSync(manifest, generated);
+  assert.equal(cli(home, ['apply', '--harness', 'antigravity']).code, 0);
+  run1 = planned(home, 'uninstall');
+  before = snapshot(plugin);
+  fs.writeFileSync(manifest, THEIRS);
+  results = executePlan(run1.actions, run1.ctx);
+  assert.equal(results.length, ROLES.length + 2, 'five agents, one skill, the manifest');
+  for (const result of results) assert.ok(result.error, result.action.path);
+  assert.deepEqual(snapshot(plugin), { ...before, 'plugin.json': THEIRS });
+});
+
+test('executor: uninstall never removes a plugin.json that became foreign after the plan', (t) => {
+  const { home, manifest, agents, skills } = installedPlugin(t);
+  for (const dir of [agents, skills]) for (const name of fs.readdirSync(dir)) fs.rmSync(path.join(dir, name), { recursive: true });
+  const run1 = planned(home, 'uninstall');
+  assert.deepEqual(run1.actions.filter((action) => action.op === 'remove').map((action) => action.name), ['plugin.json']);
+  fs.writeFileSync(manifest, THEIRS);
+  const results = executePlan(run1.actions, run1.ctx);
+  assert.match(results[0].error, /no longer this kit's/);
+  assert.equal(fs.readFileSync(manifest, 'utf8'), THEIRS);
+});
+
+test('executor: when the plugin folder becomes a link after the plan, nothing is written through it', (t) => {
+  const { root, home, plugin, agents, skills } = installedPlugin(t);
+  staleEverything({ agents, skills });
+  const run1 = planned(home, 'apply');
+  // Another plugin, without a manifest, which the link now points to.
+  const other = path.join(root, 'other-plugin');
+  fs.mkdirSync(other);
+  fs.writeFileSync(path.join(other, 'README.md'), 'another plugin\n');
+  renameFolder(plugin, path.join(root, 'moved-plugin'));
+  fs.symlinkSync(other, plugin, 'junction');
+  const results = executePlan(run1.actions, run1.ctx);
+  assert.ok(results.length > 0);
+  for (const result of results) assert.match(result.error, /not a plain folder/, result.action.path);
+  assert.deepEqual(tree(other), ['README.md']);
+  assert.ok(!fs.existsSync(path.join(root, STAGING_DIR_NAME)));
+  removeLink(plugin);
+});
+
+test('executor: when agents/ or skills/ becomes a link after the plan, no agent or skill is written through it', (t) => {
+  const { root, home, agents, skills } = installedPlugin(t);
+  for (const dir of [agents, skills]) {
+    staleEverything({ agents, skills });
+    const run1 = planned(home, 'apply');
+    const elsewhere = path.join(root, `elsewhere-${path.basename(dir)}`);
+    fs.mkdirSync(elsewhere);
+    const moved = `${dir}-moved`;
+    renameFolder(dir, moved);
+    fs.symlinkSync(elsewhere, dir, 'junction');
+    const results = executePlan(run1.actions, run1.ctx);
+    assert.equal(results.length, ROLES.length + 1, path.basename(dir));
+    for (const result of results) assert.match(result.error, /not a plain folder/, `${path.basename(dir)}: ${result.action.path}`);
+    assert.deepEqual(fs.readdirSync(elsewhere), [], `${path.basename(dir)}: nothing written through the link`);
+    assert.ok(!fs.existsSync(path.join(root, STAGING_DIR_NAME)), `${path.basename(dir)}: no staging folder beside the link's target`);
+    removeLink(dir);
+    renameFolder(moved, dir);
+    assert.equal(cli(home, ['apply', '--harness', 'antigravity']).code, 0);
+  }
+});
+
+test('executor: when the manifest cannot be written, no agent or skill is installed into the plugin', (t) => {
+  const { home } = sandbox(t);
+  const run1 = planned(home, 'apply');
+  const writeFileSync = fs.writeFileSync;
+  const mock = t.mock.method(fs, 'writeFileSync', (file, ...rest) => {
+    if (path.basename(String(file)) === 'plugin.json') throw fsError('EACCES');
+    return writeFileSync.call(fs, file, ...rest);
+  });
+  const results = executePlan(run1.actions, run1.ctx);
+  mock.mock.restore();
+  assert.match(results.find((result) => result.action.kind === 'plugin').error, /EACCES/);
+  const others = results.filter((result) => result.action.kind !== 'plugin');
+  assert.equal(others.length, ROLES.length + 1);
+  for (const result of others) assert.equal(result.error, 'the plugin\'s manifest could not be written; nothing else was installed into it');
+  const plugin = pluginDir(home);
+  assert.deepEqual(fs.existsSync(plugin) ? tree(plugin) : [], [], 'no agent or skill landed in the plugin');
+});
+
+test('executor: uninstall keeps plugin.json when another item of the plugin could not be removed, and says why', (t) => {
+  const { home, plugin, manifest, agents } = installedPlugin(t);
+  const run1 = planned(home, 'uninstall');
+  const stuck = path.join(agents, 'architect.md');
+  const rmSync = fs.rmSync;
+  const mock = t.mock.method(fs, 'rmSync', (file, ...rest) => {
+    if (samePath(String(file), stuck)) throw fsError('EACCES');
+    return rmSync.call(fs, file, ...rest);
+  });
+  const results = executePlan(run1.actions, run1.ctx);
+  mock.mock.restore();
+  assert.match(results.find((result) => result.action.path === stuck).error, /EACCES/);
+  assert.match(results.find((result) => result.action.path === manifest).error,
+    /^kept: removing 1 other item of this plugin failed in this run \(architect\.md\), and plugin\.json keeps the folder recognised as this kit's plugin/);
+  assert.equal(pluginManifestState(antigravity, manifest), 'ours');
+  assert.deepEqual(tree(plugin), ['agents/', 'agents/architect.md', 'plugin.json', 'skills/']);
+  assert.equal(cli(home, ['uninstall', '--apply', '--harness', 'antigravity']).code, 0);
+  assert.ok(!fs.existsSync(plugin));
+});
+
+test('executor: a change to the plugin\'s manifest or agents waits for another run\'s lock, like its skills', (t) => {
+  const { home, agents } = installedPlugin(t);
+  const runner = path.join(agents, 'runner.md');
+  fs.appendFileSync(runner, 'my edit\n');
+  const edited = fs.readFileSync(runner, 'utf8');
+  const lock = path.join(pluginDir(home), STAGING_DIR_NAME, STAGING_LOCK_NAME);
+  fs.mkdirSync(path.dirname(lock));
+  fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, host: os.hostname(), started: '2026-01-01T00:00:00.000Z' }));
+  const blocked = cli(home, ['apply', '--harness', 'antigravity']);
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.err, /another run of agent-routing-kit may be changing/);
+  assert.equal(fs.readFileSync(runner, 'utf8'), edited);
+  fs.rmSync(lock);
+  assert.equal(cli(home, ['apply', '--harness', 'antigravity']).code, 0);
+  assert.notEqual(fs.readFileSync(runner, 'utf8'), edited);
+});
+
+test('planner: an unreadable plugin folder is reported on its own, and uninstall then keeps plugin.json', (t) => {
+  const { home, plugin } = installedPlugin(t);
+  const readdirSync = fs.readdirSync;
+  const mock = t.mock.method(fs, 'readdirSync', (dir, ...rest) => {
+    if (samePath(String(dir), plugin)) throw fsError('EPERM');
+    return readdirSync.call(fs, dir, ...rest);
+  });
+  for (const command of ['apply', 'uninstall']) {
+    const { actions } = planned(home, command);
+    const reported = actions.find((action) => action.path === plugin);
+    assert.equal(reported.op, 'skip', command);
+    assert.match(reported.detail, /could not be read \(EPERM\), so what it holds was not checked; left alone/, command);
+    if (command === 'uninstall') {
+      const manifest = actions.find((action) => action.name === 'plugin.json');
+      assert.equal(manifest.op, 'skip');
+      assert.match(manifest.detail, /kept: .* could not be read/);
+    }
+  }
+  mock.mock.restore();
 });
 
 test('nativeTools: translation, deny lists, overrides, and a misnamed tool is an error', () => {
