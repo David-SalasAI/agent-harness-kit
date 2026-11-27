@@ -3,15 +3,15 @@
 // Action: { op, kind, harnesses, path, detail, ... }
 //   op    'write' | 'link' | 'copy' | 'remove' (changes)   'ok' (up to date)   'skip' (not ours, or kept: left alone)
 //   kind  'agent' (adapter, role, content)   'skill' (name, source)   'harness' (name: skipped as not installed)
-//         'staging' (name: an item an interrupted run left in the kit's staging folder)
+//         'staging' (name: an item an interrupted run left in the kit's staging folder, or its run lock)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { matchesManifest, sourceManifest } from './files.js';
 import { NAME_PATTERN, toLf } from './format.js';
 import {
-  SKILL_MARKER_FILE, STAGING_LOCK_NAME, agentFileState, inspect, isInside, lstatOrNull, realPath, samePath, skillState,
-  stagingDirFor, stagingItemState,
+  SKILL_MARKER_FILE, STAGING_LOCK_NAME, agentFileState, inspect, isInside, lockHolder, lstatOrNull, realPath, samePath,
+  skillState, stagingDirFor, stagingItemState,
 } from './ownership.js';
 import { resolveEffort, resolveModel } from './tiers.js';
 
@@ -166,13 +166,19 @@ function planSkills(ctx, actions) {
   }
 }
 
-/** Items an interrupted or partly failed run left in a staging folder: the kit's are removed, anything else reported. */
+/**
+ * Items an interrupted or partly failed run left in a staging folder: the kit's are removed, anything else reported.
+ * The run lock is judged as the executor judges it: a stale one is removed, one in use is reported with its holder.
+ */
 function planStaging(ctx, staging, harnesses, actions) {
   const stat = inspect(staging);
   if (!stat?.isDirectory() || stat.isSymbolicLink()) return;
   for (const name of fs.readdirSync(staging).sort()) {
-    if (name === STAGING_LOCK_NAME) continue; // a run in progress, or one that ended abruptly: the executor handles it
     const file = path.join(staging, name);
+    if (name === STAGING_LOCK_NAME) {
+      planLock({ kind: 'staging', harnesses, name, path: file }, actions);
+      continue;
+    }
     const state = stagingItemState(file);
     const action = { kind: 'staging', harnesses, name, path: file };
     if (state === 'absent') continue;
@@ -183,6 +189,23 @@ function planStaging(ctx, staging, harnesses, actions) {
     } else {
       actions.push({ ...action, op: 'remove', detail: ['left by an interrupted run of this kit', forced(state)].filter(Boolean).join('; ') });
     }
+  }
+}
+
+/**
+ * A stale lock is removed when a run takes the lock (src/apply.js, lockStaging); listing it as a change makes apply
+ * and uninstall --apply take that lock, and so remove it, even when nothing else in the folder changes.
+ */
+function planLock(action, actions) {
+  const holder = lockHolder(action.path);
+  if (holder.gone) return;
+  if (holder.stale) {
+    actions.push({ ...action, op: 'remove', detail: `a stale lock left by a run that is no longer active (${holder.who})` });
+  } else {
+    actions.push({
+      ...action, op: 'skip',
+      detail: `the lock of a run that may still be active (${holder.who}); left alone. While it is held, apply and uninstall --apply stop before changing these skills`,
+    });
   }
 }
 
