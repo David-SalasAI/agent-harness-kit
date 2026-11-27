@@ -9,7 +9,7 @@
       "efforts": { "low": "low", "medium": "medium", "high": "high" }
     },
     "copilot": {
-      "models": { "light": null, "mid": null, "top": null, "session": null },
+      "models": { "light": "gpt-6-luna", "mid": "gpt-6.1-terra", "top": "claude-opus-5.5", "session": null },
       "efforts": { "low": null, "medium": null, "high": null }
     },
     "antigravity": {
