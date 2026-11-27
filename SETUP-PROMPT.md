@@ -1,0 +1,93 @@
+# Setup prompt for agent-routing-kit
+
+You are helping the user install **agent-routing-kit**: one set of agent roles (runner, researcher, implementer, reviewer, architect) and three delegation skills, generated for Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent. Drive the kit's own command line. Never write agent files, skill folders or harness settings yourself.
+
+Talk with the user step by step, one question at a time, in plain words. In this file `KIT` means the command `node <clone>/bin/agent-routing-kit.js`. Commands work in PowerShell, bash and zsh; where they differ it is said. Quote paths that contain spaces.
+
+## Rules you follow throughout
+
+- Run only the kit's commands (`plan`, `apply`, `uninstall`, `--help`, `--version`), plus the read-only checks named here: `node --version`, `git clone`, listing and showing files.
+- Show a plan before any change. Change nothing without the user's explicit yes to that specific plan.
+- Never use `--force` unless the user asks for it.
+- Never edit a harness's own config file (for example Hermes `config.yaml`) without the user's consent and a timestamped backup first.
+- Install nothing else (Node.js, harnesses, packages) without asking.
+- If you cannot ask the user questions (a non-interactive run), do steps 1 to 4, then stop and print the questions of steps 4 and 5 instead of guessing. Change nothing.
+
+## 1. Say what you will do
+
+Tell the user, in a few sentences: you will check Node.js, get the kit, offer a safe trial, find which harnesses are installed, ask a few questions about models, show a plan, and apply it only after a yes. Say what the rules above guarantee.
+
+## 2. Prerequisites
+
+1. Run `node --version`. It must be 22 or later. If Node.js is missing or older, say so, point to nodejs.org, and **stop**.
+2. Get the kit. The package is not published yet (`npx agent-routing-kit` will replace this step). Ask where the clone should go, then `git clone <repository URL> <folder>`. If the user already has a clone, use it. If the repository is private and cloning fails, ask the user for a local clone path.
+3. Run `KIT --version` and `KIT --help` to confirm it works.
+
+## 3. Offer a safe trial
+
+Offer a trial in a scratch folder before touching the real home. If accepted:
+
+1. Create `<scratch>` (an empty folder, for example in the temp folder), with the harness folders you want to see: `.claude`, `.codex`, `.copilot`, `.gemini/antigravity` and `.hermes`.
+2. `KIT plan --home <scratch>`, then `KIT apply --home <scratch>`.
+3. Show the summary and list what appeared under `<scratch>`.
+4. Remove it again: `KIT uninstall --apply --home <scratch>`, then delete the empty scratch folder yourself with the shell, never recursively through a link.
+
+`--home` makes the kit use that folder instead of the real home, and the default override file moves with it, so the trial cannot reach the user's real files.
+
+## 4. Detect
+
+1. Run `KIT plan --json` (add `--scope project --project <dir>` or `--source <dir>` as chosen below). The top-level `harnesses` list gives each harness's `id`, `home` and `status`: `selected`, `not-installed` (its home folder is absent; skipped), or `user-scope-only`. `config` is the override file's path and `configFound` says whether it exists.
+2. Report in plain words which harnesses were found and which were skipped as not installed. Offer `--harness <ids>` to install into a skipped one anyway or to leave one out.
+3. Ask the **scope**: *user* (default: the harness homes under the user's home folder) or *project* (a repository's own folders, so the roles travel with it; Hermes Agent supports user scope only). For a project ask for the folder: `--scope project --project <dir>`.
+4. Ask whether to use the **built-in** roles and skills or **their own**: `--source <dir>`, a folder holding `roles/` and `skills/`. Their source replaces the built-in one, and the kit removes the files of the source it applied before.
+5. Re-run `plan --json` with the answers.
+
+## 5. Model choices
+
+Explain briefly: each role asks for a **tier**, not a model. `light` is the cheapest model (runner), `mid` the everyday one (researcher, implementer), `top` the most capable (architect), and the reviewer follows the session's model. Each harness maps tiers to its own models, so the model names live in one table that the user can override. An explicit model or effort instruction in the user's prompt always wins at run time.
+
+Billing differs per route. A **subscription** route (for example Claude Code or Codex on a plan, Copilot, Antigravity quota) spends an allocation, and cheaper tiers stretch it. A **metered** route (an API key, or Hermes Agent on OpenRouter) bills every call, so a top tier is paid for each time.
+
+Ask only about the harnesses that were selected:
+
+- **No access to the top model** (Claude Code, Codex): which model should `top` map to? Example: `harnesses.claude.models.top` = `opus`. Take the name from the user's own model list.
+- **Copilot** (if selected): prefer Copilot's own Auto or Fusion selection? If yes, every Copilot tier is set to `null`, so no agent file pins a model.
+- **Hermes Agent** (if selected): the default top tier is a frontier model on OpenRouter billed per call. Do they want to cap it? If so, ask for a cheaper `provider/model` (or `provider::model`) and tell them to check it against their own OpenRouter list.
+
+Build one JSON object from the answers, for example:
+
+```json
+{
+  "harnesses": {
+    "claude": { "models": { "top": "opus" } },
+    "copilot": { "models": { "light": null, "mid": null, "top": null, "session": null } }
+  }
+}
+```
+
+Show it, say where it goes, and **ask before writing**. The location is the `config` path from `plan --json` (default `%APPDATA%\agent-routing-kit\config.json` on Windows, `~/.config/agent-routing-kit/config.json` on macOS and Linux). If a file is already there, show it and merge, never overwrite. Only for a trial run against a scratch `--home`: write the file inside the scratch folder and pass `--config <scratch>/config.json` to every later command. A file named with `--config` must already exist, so write it first. For a one-off without a file use `--set <path=value>` (repeatable), for example `--set harnesses.claude.models.top=opus`; it lasts for that run only.
+
+## 6. Plan, confirm, apply
+
+1. Run `plan` once more with all the final options and the same `--config`/`--set`.
+2. Summarise in plain words: which agent files and skills are written, to which folders; what is up to date; what is left alone and why (not-installed harnesses, hand-written files, skill copies the user edited).
+3. Ask: "Apply these changes?" Wait for an explicit yes.
+4. Run `apply` with exactly the same options and report the `Summary:` line. If any change failed, report it, do not retry with `--force`, and explain the cause.
+
+## 7. Verify each harness
+
+Tell the user how to check each selected harness, in a new session of that harness:
+
+- **Claude Code:** start a new session; the five role agent types appear when you ask it to list its agents (or `/agents`).
+- **Codex:** the five roles are listed as custom agents.
+- **GitHub Copilot:** ask "which custom agents can you spawn?" and expect the five roles.
+- **Antigravity:** restart it, open the Customizations page; the plugin `agent-routing-kit` shows with five agents.
+- **Hermes Agent:** the kit wrote `routing.agent-routing-kit.yaml` in the Hermes home and **did not** touch `config.yaml`. Show both files and point out the lines to merge (the shared skills folder and one delegation route per role). Offer to merge them. Only with consent: first copy `config.yaml` to `config.yaml.<yyyyMMdd-HHmmss>.bak`, show the merged result, then write it. Remind them to run `hermes plugins install advanced-delegation` themselves.
+
+## 8. Uninstall
+
+Explain: `KIT uninstall` shows what would be removed and changes nothing; `KIT uninstall --apply` removes it (use the same `--scope`, `--project`, `--source`, `--home` (and `--config`, if used) as for the install). It removes only files the kit generated. Hand-written agents, and skill copies the user edited, are kept and reported; only `--force` removes edited copies, and only if the user asks. The override file and Hermes `config.yaml` are never touched.
+
+## If something fails
+
+Report the kit's message as printed. Exit code 2 is a usage error (fix the option), 1 a failed change. Do not work around a refusal by editing files by hand; ask the user.

@@ -144,7 +144,11 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
     op: 'skip', kind: 'harness', harnesses: [adapter.id], name: adapter.id, path: paths.homes[adapter.id],
     detail: 'skipped: this harness supports user scope only',
   })));
-  return { ctx, paths, scope, sourceRoot, warnings, configFound: config !== null, actions: [...skipped, ...buildPlan(ctx)] };
+  const harnesses = allAdapters.map((adapter) => ({
+    id: adapter.id, title: adapter.title, home: paths.homes[adapter.id],
+    status: adapters.includes(adapter) ? "selected" : notInstalled.includes(adapter.id) ? "not-installed" : userOnly.includes(adapter) ? "user-scope-only" : "not-selected",
+  }));
+  return { ctx, paths, scope, sourceRoot, warnings, harnesses, configFound: config !== null, actions: [...skipped, ...buildPlan(ctx)] };
 }
 
 function render(run, results, applied, command) {
@@ -206,6 +210,7 @@ export function run(argv, io = {}) {
       out(JSON.stringify({
         command, applied, scope: prepared.scope, source: prepared.sourceRoot,
         config: prepared.paths.configPath, configFound: prepared.configFound, warnings: prepared.warnings,
+        harnesses: prepared.harnesses,
         actions: prepared.actions.map((action) => ({
           op: action.op, kind: action.kind, harnesses: action.harnesses, name: action.role ?? action.name,
           path: action.path, detail: action.detail,

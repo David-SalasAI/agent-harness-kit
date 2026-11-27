@@ -38,6 +38,16 @@ If you build your own harness on a model API, it is metered. Give it an adapter 
 - **Skills carry the method.** Portable skills teach the orchestrating session how to delegate, how to write briefs, how to check work with pass/fail gates, and how to review it with a fresh agent.
 - **Safe installation.** One Node.js command generates each harness's native agent files and links the skills. It shows a plan by default, applies only when asked, never deletes a file it did not generate, and leaves alone a skill copy you have edited.
 
+## Install with your AI harness
+
+Paste this line into any AI coding harness that can run shell commands, and answer its questions:
+
+```
+Read and follow SETUP-PROMPT.md from <repository URL or local clone path>
+```
+
+[SETUP-PROMPT.md](SETUP-PROMPT.md) makes the agent check Node.js, get the kit, offer a trial in a scratch folder, detect your harnesses, ask about models, show a plan and apply it only after your yes. It drives the same command line described under Usage and writes nothing itself. While the repository is private, the agent needs access to it, so a local clone is the reliable route: clone it, then give the agent the path to the clone.
+
 ## Usage
 
 Requires Node.js 22 or later. No runtime dependencies. Until the package is published, run it from a clone:

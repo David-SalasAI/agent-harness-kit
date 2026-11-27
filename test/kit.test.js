@@ -1610,3 +1610,13 @@ test('the executor removes a leftover copy edited after planning only with --for
     }
   }
 });
+
+test('--json lists every harness with its home and whether it was selected or skipped as not installed', (t) => {
+  const { home } = sandbox(t, { homes: ['.claude'] });
+  const { out } = cli(home, ['plan', '--no-default-harness']);
+  const report = JSON.parse(out).harnesses;
+  assert.deepEqual(report.map((entry) => entry.id), ['claude', 'codex', 'copilot', 'antigravity', 'hermes']);
+  assert.equal(report.find((entry) => entry.id === 'claude').status, 'selected');
+  for (const id of ['codex', 'copilot', 'antigravity', 'hermes']) assert.equal(report.find((entry) => entry.id === id).status, 'not-installed');
+  assert.ok(report.every((entry) => typeof entry.home === 'string' && entry.home.startsWith(home)));
+});
