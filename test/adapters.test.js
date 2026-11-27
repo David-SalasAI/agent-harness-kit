@@ -348,9 +348,14 @@ test('HERMES_HOME is read as Hermes reads it: ~ and variables expanded, blank un
     assert.equal(hermesHome(platform, { HERMES_HOME: '/h', HERMES_DATA_DIR_SUFFIX: '-x' }), path.resolve('/h'));
     assert.equal(hermesHome(platform, { HERMES_DATA_DIR_SUFFIX: '-x' }, { home: '/scratch' }), path.resolve('/scratch/.hermes'));
   }
-  assert.equal(hermesHome('win32', { HERMES_HOME: '%ROOT%\\h', ROOT: path.resolve('/data') }), path.resolve('/data/h'), 'win32: %VAR%');
-  assert.equal(hermesHome('win32', { HERMES_HOME: '%root%\\h', ROOT: path.resolve('/data') }), path.resolve('/data/h'), 'win32: case-insensitive');
-  assert.equal(hermesHome('win32', { HERMES_HOME: '~\\h' }), path.join(osHome, 'h'), 'win32: ~\\');
+  // Forward slashes, which Windows also accepts, so these run on every host's path module.
+  assert.equal(hermesHome('win32', { HERMES_HOME: '%ROOT%/h', ROOT: path.resolve('/data') }), path.resolve('/data/h'), 'win32: %VAR%');
+  assert.equal(hermesHome('win32', { HERMES_HOME: '%root%/h', ROOT: path.resolve('/data') }), path.resolve('/data/h'), 'win32: case-insensitive');
+  // Backslash separators only mean "separator" to a Windows host's path module.
+  if (process.platform === 'win32') {
+    assert.equal(hermesHome('win32', { HERMES_HOME: '%ROOT%\\h', ROOT: path.resolve('/data') }), path.resolve('/data/h'), 'win32: %VAR%\\');
+    assert.equal(hermesHome('win32', { HERMES_HOME: '~\\h' }), path.join(osHome, 'h'), 'win32: ~\\');
+  }
   assert.equal(hermesHome('linux', { HERMES_HOME: '%ROOT%/h', ROOT: '/data' }), path.resolve('/work', '%ROOT%/h'), 'linux: %VAR% as written');
   assert.equal(hermesHome('linux', { HERMES_DATA_DIR_SUFFIX: '-channel-build-canary' }), path.join(osHome, '.hermes-channel-build-canary'));
   assert.equal(hermesHome('win32', { LOCALAPPDATA: path.resolve('/local'), HERMES_DATA_DIR_SUFFIX: '-t' }), path.resolve('/local/hermes-t'));
