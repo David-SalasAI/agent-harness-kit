@@ -16,6 +16,7 @@ agent-routing-kit generates, from one role source and one tier table, each AI co
 | `src/adapters/` | One module per harness, plus the registry and the adapter interface (`index.js`) |
 | `src/ownership.js` | The safety rules: what the kit may overwrite or remove |
 | `src/roles.js`, `src/tiers.js`, `src/paths.js` | Parsing and validation of roles, settings, locations and overrides |
+| `src/files.js`, `src/errors.js` | Walking folders without following links, SHA-256 manifests of skill copies; the usage error type |
 | `src/plan.js`, `src/apply.js`, `src/cli.js` | Planner (changes nothing), executor, command line |
 | `bin/agent-routing-kit.js` | The executable |
 | `test/` | `node:test` behaviour tests; run `npm test` |

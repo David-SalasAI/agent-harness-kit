@@ -7,7 +7,9 @@
 //   homeDirName     the home folder's name under the user's home directory
 //   agentExtension  file extension of an agent file; the file is <role><agentExtension>
 //   roleKeys        role front matter keys it accepts, written in the role source as <id>-<key>
-//   locations({ scope, home, project, agentsSkillsDir }) -> { agentsDir, skillsDir }
+//   locations({ scope, home, project, agentsSkillsDir }) -> { agentsDir, skillsDir, extraSkillsDirs? }
+//                   skillsDir is where the kit installs skills for this harness; extraSkillsDirs (optional) lists other
+//                   skills folders the harness also reads, so they are kept while it is not being uninstalled
 //   render({ role, model, effort }) -> file text; model and effort are null when not to be written
 //   isGenerated(text, roleName) -> true only for a file this kit generated for exactly that role
 import claude from './claude.js';

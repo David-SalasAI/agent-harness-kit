@@ -30,7 +30,8 @@ override file ───────┼─► settings + roles ─► plan ──
 |---|---|
 | `src/roles.js` | Parse and validate role sources |
 | `src/tiers.js` | Tier and effort scales; validate, merge and resolve settings |
-| `src/paths.js` | Harness homes, shared skills folder, project root, override file, `--set` |
+| `src/paths.js` | Harness homes, shared skills folder, project root, override file, `--set`; empty locations are errors |
+| `src/files.js` | Walking a folder without following links; SHA-256 manifests of skill folders |
 | `src/adapters/*.js` | One harness each: locations, rendering, recognising its generated files |
 | `src/ownership.js` | **The safety rules**: what counts as the kit's own file, link or copy |
 | `src/plan.js` | Build the list of actions; changes nothing |
@@ -98,7 +99,7 @@ An adapter is one module exporting a plain object (documented in `src/adapters/i
 | `homeEnv`, `homeDirName` | The harness's own home variable (or `null`) and its folder under the user's home |
 | `agentExtension` | An agent file is `<role><agentExtension>` |
 | `roleKeys` | Role front matter keys it accepts as `<id>-<key>` |
-| `locations({ scope, home, project, agentsSkillsDir })` | Returns `{ agentsDir, skillsDir }` for user or project scope |
+| `locations({ scope, home, project, agentsSkillsDir })` | Returns `{ agentsDir, skillsDir, extraSkillsDirs? }` for user or project scope. `skillsDir` is where the kit installs; `extraSkillsDirs` lists other skills folders the harness also reads (Copilot: `.claude/skills` at project scope) |
 | `render({ role, model, effort })` | The file text; `model` and `effort` are `null` when not to be written |
 | `isGenerated(text, roleName)` | True only for a file this kit generated for exactly that role |
 
@@ -122,7 +123,9 @@ Files are written with LF line endings and no byte-order mark.
 | Codex | `~/.codex/agents/` | `~/.agents/skills/` | `.codex/agents/` | `.agents/skills/` |
 | Copilot | `~/.copilot/agents/` | `~/.agents/skills/` | `.github/agents/` | `.agents/skills/` |
 
-- Harnesses that share a skills folder get one installation there; the plan names all its users.
+- Harnesses that share a skills folder get one installation there; the plan names all its users. Folders are compared by real path (links resolved), so a folder reached through a link counts as the same folder. A harness also counts as a reader of a folder it reads but does not install into: at project scope Copilot reads `.claude/skills` (section 9), so `uninstall --harness claude` keeps the skills there.
+- **Harnesses that are not installed.** At user scope, when `--harness` is not given, a harness whose home folder does not exist (`~/.claude`, `~/.codex`, `~/.copilot`, or the folder given by `--<id>-home` or the harness's variable) is skipped and reported as "skipped: not installed (name it with --harness to install anyway)". Naming it with `--harness` installs it even when the folder is absent. Project scope acts on every selected harness. A skipped harness still counts as a reader of a shared skills folder, so uninstall keeps the skills there and says so; name it with `--harness` to remove them.
+- **Empty locations are errors.** `--home`, `--<id>-home`, `--agents-skills-dir`, `--project`, `--source` and `--config`, and the variables `AGENT_ROUTING_KIT_HOME`, `AGENT_ROUTING_KIT_CONFIG`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `COPILOT_HOME`, stop the run with a usage error when set but empty or blank, whether or not they are used. Treating an empty `--home` as absent would fall back to the real home and re-enable the harness variables.
 - Home resolution per harness: `--<id>-home`, then `--home` (or `AGENT_ROUTING_KIT_HOME`), then the harness's own variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`), then the real home. **`--home` deliberately outranks the harness variables** and also relocates `~/.agents/skills` and the default override file, so a run pointed at a scratch home cannot reach the real one. Tests rely on this.
 - When a project agent and a user agent share a name, harnesses disagree: Claude Code uses the project's; Copilot CLI uses the personal one. Codex: not established. Installing both scopes is harmless because the content is the same unless the user's overrides differ.
 
@@ -135,18 +138,22 @@ These carry over from the Windows-only predecessor and are enforced in `src/owne
 3. **Foreign files are never overwritten or removed.** They are reported as "left alone".
 4. **Own files are regenerated.** Hand edits to a generated file are overwritten on the next apply; the marker says so. Edit the source or the overrides.
 5. **Stale files are removed.** A generated file whose role no longer exists in the source, and an installed skill that no longer exists, are removed. Consequence: one source per scope. `--source` *replaces* the built-in roles and skills; applying from two sources in turn makes each remove the other's files.
-6. **Skills: links and copies are recognised separately.** The kit's link is a symbolic link or junction pointing at the folder of the same name inside the current skills source. The kit's copy is a real folder containing `.agent-routing-kit.json` that names the folder's own skill. Removing a link never follows it; only the kit's own copies are deleted recursively.
-7. **Shared folders.** `uninstall --harness codex` keeps the skills in a folder that an unselected harness also uses.
-8. **Re-check before change.** The executor re-checks ownership immediately before each overwrite or removal; a failure in one change does not stop the others, and the run exits 1.
-9. The kit creates folders as needed and never removes a folder it did not install, even when empty.
+6. **Skills: links and copies are recognised separately.** The kit's link is a symbolic link or junction pointing at the folder of the same name inside the current skills source. The kit's copy is a real folder containing `.agent-routing-kit.json` with `"generatedBy": "agent-routing-kit"`, the folder's own skill name, and a manifest (`files`: each relative path with its SHA-256). Removing a link never follows it; only the kit's own copies are deleted recursively.
+7. **Edited copies are kept.** A copy whose files no longer match its manifest (a file added, changed or missing, or a link anywhere inside) is reported as "modified since installed; left alone" by `plan`, `apply` and `uninstall`, and is neither updated, converted to a link nor removed. `--force` replaces or removes such a copy; it applies only to the kit's own copies, never to foreign files or folders. A marker without a manifest counts as modified. Agent files are not protected this way (rule 4).
+8. **Shared folders.** `uninstall --harness codex` keeps the skills in a folder that an unselected harness also reads (section 6).
+9. **Re-check before change.** The executor re-checks ownership, and for copies the manifest, immediately before each overwrite or removal; a failure in one change does not stop the others, and the run exits 1.
+10. The kit creates folders as needed and never removes a folder it did not install, even when empty.
+11. **No fallback to the real home.** An empty or blank location flag or variable is an error (section 6).
 
 ## 8. Skills: link or copy
 
 `--skills auto | link | copy`, default `auto`:
 
 - **Link** where it is sound: a symbolic link on macOS and Linux; on Windows a **directory junction**, which needs no administrator rights or Developer Mode (a Windows symbolic link needs one of them). Node creates both through `fs.symlinkSync(source, target, 'junction')`. Edits to the source are live.
-- **Copy** in three cases, each stated in the output: (a) project scope, always: a link holds a path on one machine and does not travel with the repository; (b) the kit is running from a package-manager cache (`npx`, `dlx`), which may be deleted and would leave links dangling; (c) creating the link fails (a junction needs a local NTFS target), in `auto` mode only. With `--skills link` a failure is an error instead.
-- A copy is brought up to date by the next `apply`, exactly like the agent files. Switching mode converts the kit's own link to a copy or back.
+- **Copy** in three cases, each stated in the output: (a) project scope, always: a link holds a path on one machine and does not travel with the repository; (b) in `auto` mode, a source that may not stay: one whose path (as given or resolved) has a `node_modules`, `_npx`, `dlx` or `dlx-*` segment, or that lies under the system temporary folder (`os.tmpdir()`). A package manager or a cleanup may delete or replace these and leave links dangling; (c) creating the link fails (a junction needs a local NTFS target), in `auto` mode only. With `--skills link` the source is linked as asked, and a failure is an error.
+- A copy is brought up to date by the next `apply`, unless it was edited since installed (section 7, rule 7). Switching mode converts the kit's own unedited link or copy to the other.
+- **A copy is installed atomically.** The skill is copied into a temporary sibling folder (`.<skill>.ark-tmp-<random>`), the marker and manifest are written, and only then is the old installation removed and the new folder renamed into place. A failure removes the temporary folder and leaves the old installation intact. A run killed outright can leave a `.<skill>.ark-tmp-*` folder; the kit never treats it as its own, so delete it by hand.
+- **Links inside a source skill are refused.** A skill source may hold only regular files and folders; a symbolic link or junction inside one stops the run with an error naming it, rather than being followed into a copy.
 - A link whose source folder has moved is no longer recognised and is left alone; remove it by hand.
 
 ## 9. Verified behaviour and sources
@@ -173,7 +180,8 @@ Read on 27 November 2026; none of the pages shows a last-updated date.
 - **Always copy skills**: robust and uniform, but the repository's principle is to link where the platform allows, and a link keeps a checkout's edits live. Copy remains automatic where a link is unsound.
 - **Windows symbolic links**: need Developer Mode or elevation. Junctions do not.
 - **One fixed override location on every system** (`~/.agent-routing-kit.json`): simpler to document, but it adds a dotfile to the home folder and ignores each platform's convention. `~/Library/Application Support` on macOS was rejected in favour of `~/.config`, where command-line tools and dotfile managers expect it.
-- **Installing only for harnesses detected on the machine**: detection by folder is unreliable. v0.1 acts on all three unless `--harness` narrows it.
+- **Acting on every harness at user scope whether installed or not** (the first v0.1 behaviour): it created `~/.codex/agents` and the rest for harnesses the user never installed. The kit now skips a harness whose home folder is absent and says so; detection by folder can be wrong, so `--harness` always overrides it.
+- **Detecting edited skill copies by modification time**: times change on copy and checkout and are not reliable across platforms. The manifest of SHA-256 hashes in the copy marker is exact and needs no state file.
 - **Mapping Claude tool names to Copilot tool aliases**: the aliases are documented but untested here, so roles restrict tools in Claude Code only.
 
 ## 11. Open questions
@@ -185,4 +193,3 @@ Read on 27 November 2026; none of the pages shows a last-updated date.
 5. **`~/.codex/skills`** was described as deprecated but still loaded; the current skills page does not mention it. The kit never writes there.
 6. **`CLAUDE_CONFIG_DIR` and `COPILOT_HOME`** are honoured as the predecessor honoured `CODEX_HOME` and `COPILOT_HOME`; the pages read do not name them. Confirm, or drop them.
 7. **Copilot tool restrictions** (`copilot-tools` mapped to the documented aliases) once tested.
-8. **Homes that do not exist.** v0.1 creates `~/.codex/agents` and the rest even for a harness the user never installed. Should the default skip a harness whose home folder is absent?

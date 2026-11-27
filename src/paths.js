@@ -1,8 +1,19 @@
 // Where things live: harness homes, the shared skills folder, the project root and the user's override file.
 import fs from 'node:fs';
 import path from 'node:path';
+import { UsageError } from './errors.js';
 import { validateSettings } from './tiers.js';
 import { KIT } from './format.js';
+
+/**
+ * Returns a location given as a flag or environment variable, or undefined when it was not given. A value that is
+ * given but empty or blank is an error: treating it as absent would silently fall back to the real home folder.
+ */
+export function givenLocation(value, what) {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || value.trim() === '') throw new UsageError(`${what} is empty: give a path, or leave it out`);
+  return value;
+}
 
 /**
  * Resolves every location from the options, then the environment, then the defaults.
@@ -10,28 +21,37 @@ import { KIT } from './format.js';
  * --home (or AGENT_ROUTING_KIT_HOME) relocates everything derived from the user's home folder, and then outranks the
  * harnesses' own environment variables, so a run pointed at a scratch home can never reach the real one.
  * Precedence per harness home: --<id>-home, then --home, then the harness's own variable, then the real home.
+ * Every location flag and variable that is set must be non-empty (see givenLocation), whether or not it is used.
  */
 export function resolvePaths({ options, env, platform, osHome, cwd, adapters }) {
   const abs = (value) => path.resolve(cwd, value);
-  const givenHome = options.home ?? env.AGENT_ROUTING_KIT_HOME;
-  const home = givenHome ? abs(givenHome) : osHome;
+  const flag = (name) => givenLocation(options[name], `--${name}`);
+  const variable = (name) => givenLocation(env[name], `the environment variable ${name}`);
+
+  const homeFlag = flag('home');
+  const homeVariable = variable('AGENT_ROUTING_KIT_HOME');
+  const givenHome = homeFlag ?? homeVariable;
+  const home = givenHome !== undefined ? abs(givenHome) : osHome;
 
   const homes = {};
   for (const adapter of adapters) {
-    const flag = options[`${adapter.id}-home`];
-    const fromEnv = adapter.homeEnv ? env[adapter.homeEnv] : undefined;
-    if (flag) homes[adapter.id] = abs(flag);
-    else if (!givenHome && fromEnv) homes[adapter.id] = abs(fromEnv);
+    const own = flag(`${adapter.id}-home`);
+    const fromEnv = adapter.homeEnv ? variable(adapter.homeEnv) : undefined;
+    if (own !== undefined) homes[adapter.id] = abs(own);
+    else if (givenHome === undefined && fromEnv !== undefined) homes[adapter.id] = abs(fromEnv);
     else homes[adapter.id] = path.join(home, adapter.homeDirName);
   }
 
-  const agentsSkillsDir = options['agents-skills-dir'] ? abs(options['agents-skills-dir']) : path.join(home, '.agents', 'skills');
-  const project = abs(options.project ?? '.');
+  const skillsFlag = flag('agents-skills-dir');
+  const agentsSkillsDir = skillsFlag !== undefined ? abs(skillsFlag) : path.join(home, '.agents', 'skills');
+  const project = abs(flag('project') ?? '.');
 
+  const configFlag = flag('config');
+  const configVariable = variable('AGENT_ROUTING_KIT_CONFIG');
   let configPath;
   let configRequired = true;
-  if (options.config) configPath = abs(options.config);
-  else if (env.AGENT_ROUTING_KIT_CONFIG) configPath = abs(env.AGENT_ROUTING_KIT_CONFIG);
+  if (configFlag !== undefined) configPath = abs(configFlag);
+  else if (configVariable !== undefined) configPath = abs(configVariable);
   else {
     configRequired = false;
     let base;

@@ -6,7 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { adapters as allAdapters } from './adapters/index.js';
 import { executePlan } from './apply.js';
-import { parseSetFlags, readConfig, resolvePaths } from './paths.js';
+import { UsageError } from './errors.js';
+import { givenLocation, parseSetFlags, readConfig, resolvePaths } from './paths.js';
 import { CHANGE_OPS, buildPlan, isEphemeralSource } from './plan.js';
 import { loadRoles } from './roles.js';
 import { loadDefaults, mergeSettings } from './tiers.js';
@@ -21,10 +22,13 @@ Usage
   agent-routing-kit uninstall  [options]   show what would be removed; add --apply to remove it
 
 Options
-  --harness <ids>           harnesses to act on, comma-separated (default: all): ${allAdapters.map((a) => a.id).join(', ')}
+  --harness <ids>           harnesses to act on, comma-separated: ${allAdapters.map((a) => a.id).join(', ')}
+                            (default: at user scope, those whose home folder exists; at project scope, all)
   --scope <user|project>    user (default): the harness homes under your home folder; project: the repository
   --project <dir>           the project root for --scope project (default: the current folder)
-  --skills <auto|link|copy> how skills are installed (default: auto - link where possible, otherwise copy)
+  --skills <auto|link|copy> how skills are installed (default: auto - link from a stable source, otherwise copy)
+  --force                   also replace or remove the kit's own skill copies that were modified since installed
+                            (never files the kit did not install)
   --config <file>           the override file (default: see docs/DESIGN.md; also AGENT_ROUTING_KIT_CONFIG)
   --set <path=value>        override one setting for this run, repeatable, for example
                             --set harnesses.claude.models.top=opus  --set roles.implementer.tier=top
@@ -35,18 +39,16 @@ ${allAdapters.map((a) => `  --${a.id}-home <dir>`.padEnd(28) + `${a.title} home 
   --json                    print the result as JSON
   --help, --version
 
-Nothing is overwritten or removed unless this kit generated it. An explicit model or effort instruction in your
-prompt always wins over the generated agent files.
+Nothing is overwritten or removed unless this kit generated it, and an edited skill copy only with --force.
+An explicit model or effort instruction in your prompt always wins over the generated agent files.
 `;
-
-class UsageError extends Error {}
 
 function parse(argv) {
   const options = {
     harness: { type: 'string', multiple: true }, scope: { type: 'string' }, project: { type: 'string' },
     skills: { type: 'string' }, config: { type: 'string' }, set: { type: 'string', multiple: true },
     source: { type: 'string' }, home: { type: 'string' }, 'agents-skills-dir': { type: 'string' },
-    apply: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean' }, version: { type: 'boolean' },
+    apply: { type: 'boolean' }, force: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean' }, version: { type: 'boolean' },
   };
   for (const adapter of allAdapters) options[`${adapter.id}-home`] = { type: 'string' };
   try {
@@ -54,6 +56,10 @@ function parse(argv) {
   } catch (error) {
     throw new UsageError(error.message);
   }
+}
+
+function isDirectory(dir) {
+  try { return fs.statSync(dir).isDirectory(); } catch { return false; }
 }
 
 function oneOf(value, allowed, flag, fallback) {
@@ -67,12 +73,18 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
   const ids = allAdapters.map((adapter) => adapter.id);
   const wanted = (options.harness ?? []).flatMap((value) => value.split(',')).map((value) => value.trim()).filter(Boolean);
   for (const id of wanted) if (!ids.includes(id)) throw new UsageError(`--harness: unknown harness "${id}" (known: ${ids.join(', ')})`);
-  const adapters = wanted.length ? allAdapters.filter((adapter) => wanted.includes(adapter.id)) : allAdapters;
-
   const scope = oneOf(options.scope, ['user', 'project'], '--scope', 'user');
   const requested = oneOf(options.skills, ['auto', 'link', 'copy'], '--skills', 'auto');
   const paths = resolvePaths({ options, env, platform, osHome, cwd, adapters: allAdapters });
-  const sourceRoot = options.source ? path.resolve(cwd, options.source) : PACKAGE_ROOT;
+  const source = givenLocation(options.source, '--source');
+  const sourceRoot = source !== undefined ? path.resolve(cwd, source) : PACKAGE_ROOT;
+
+  // At user scope without --harness, a harness whose home folder does not exist is taken as not installed and skipped.
+  const notInstalled = scope === 'user' && wanted.length === 0
+    ? allAdapters.filter((adapter) => !isDirectory(paths.homes[adapter.id])).map((adapter) => adapter.id)
+    : [];
+  const adapters = (wanted.length ? allAdapters.filter((adapter) => wanted.includes(adapter.id)) : allAdapters)
+    .filter((adapter) => !notInstalled.includes(adapter.id));
 
   let skillsMode = requested;
   let copyReason;
@@ -82,7 +94,7 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
     skillsMode = 'copy';
   } else if (requested === 'auto' && isEphemeralSource(sourceRoot)) {
     skillsMode = 'copy';
-    copyReason = 'copied, not linked: the kit is running from a package cache that may be deleted';
+    copyReason = 'copied, not linked: the source is in node_modules, a package cache or the temporary folder, which may be deleted';
   }
 
   const config = readConfig(paths.configPath, paths.configRequired, ids);
@@ -91,16 +103,21 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
     config,
     parseSetFlags(options.set ?? [], ids),
   );
-  const roles = loadRoles(path.join(sourceRoot, 'roles'), allAdapters);
+  // Uninstall recognises the kit's files by their markers; it needs no roles, so a broken role source cannot block it.
+  const roles = command === 'uninstall' ? [] : loadRoles(path.join(sourceRoot, 'roles'), allAdapters);
   const locations = {};
   for (const adapter of allAdapters) {
     locations[adapter.id] = adapter.locations({ scope, home: paths.homes[adapter.id], project: paths.project, agentsSkillsDir: paths.agentsSkillsDir });
   }
   const ctx = {
-    adapters, allAdapters, roles, settings, locations, skillsMode, copyReason,
-    sourceSkillsDir: path.join(sourceRoot, 'skills'), uninstall: command === 'uninstall',
+    adapters, allAdapters, notInstalled, roles, settings, locations, skillsMode, copyReason,
+    sourceSkillsDir: path.join(sourceRoot, 'skills'), uninstall: command === 'uninstall', force: options.force === true,
   };
-  return { ctx, paths, scope, sourceRoot, configFound: config !== null, actions: buildPlan(ctx) };
+  const skipped = notInstalled.map((id) => ({
+    op: 'skip', kind: 'harness', harnesses: [id], name: id, path: paths.homes[id],
+    detail: 'skipped: not installed (name it with --harness to install anyway)',
+  }));
+  return { ctx, paths, scope, sourceRoot, configFound: config !== null, actions: [...skipped, ...buildPlan(ctx)] };
 }
 
 function render(run, results, applied, command) {
@@ -113,7 +130,7 @@ function render(run, results, applied, command) {
   let heading;
   for (const action of run.actions) {
     const titles = action.harnesses.map((id) => allAdapters.find((adapter) => adapter.id === id).title).join(', ');
-    const next = action.kind === 'agent' ? `${titles} agents` : `Skills for ${titles}`;
+    const next = { agent: `${titles} agents`, skill: `Skills for ${titles}`, harness: 'Harnesses' }[action.kind];
     if (next !== heading) lines.push('', heading = next);
     const result = outcome.get(action);
     const label = result ? (result.error ? 'FAILED' : result.done.split(' ')[0]) : action.op;

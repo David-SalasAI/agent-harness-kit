@@ -13,7 +13,11 @@ export default {
 
   locations({ scope, home, project, agentsSkillsDir }) {
     if (scope === 'project') {
-      return { agentsDir: path.join(project, '.github', 'agents'), skillsDir: path.join(project, '.agents', 'skills') };
+      // Copilot also reads .claude/skills in a repository; the kit installs there only for Claude Code.
+      return {
+        agentsDir: path.join(project, '.github', 'agents'), skillsDir: path.join(project, '.agents', 'skills'),
+        extraSkillsDirs: [path.join(project, '.claude', 'skills')],
+      };
     }
     return { agentsDir: path.join(home, 'agents'), skillsDir: agentsSkillsDir };
   },

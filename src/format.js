@@ -23,9 +23,14 @@ export function assertSingleLine(value, what) {
   if (/[\u0000-\u001f\u007f]/.test(value)) throw new Error(`${what} must be a single line without control characters`);
 }
 
-/** A double-quoted value that is valid both as a YAML double-quoted scalar and as a TOML basic string. */
+/**
+ * A double-quoted value that is valid both as a YAML double-quoted scalar and as a TOML basic string. The C1 controls
+ * (U+0080 to U+009F) and the line and paragraph separators (U+2028, U+2029) are written as \uXXXX escapes, which both
+ * formats accept, so no reader can take them for a line break.
+ */
 export function quoted(value) {
-  return '"' + value.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+  return '"' + value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+    .replace(/[\u0080-\u009f\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')) + '"';
 }
 
 const YAML_RESERVED = new Set(['true', 'false', 'null', 'yes', 'no', 'on', 'off', 'y', 'n']);

@@ -15,13 +15,13 @@ Routing happens at two levels:
 
 ## The approach
 
-- **Roles.** A small set of roles, each with one job: `runner` (scripted commands), `researcher` (sources and reading), `implementer` (changes to a settled design), `reviewer` (fresh-context review) and `architect` (design-first work).
+- **Roles.** A small set of roles, each with one job: `runner` (scripted commands), `researcher` (sources and reading), `implementer` (changes to a settled design), `reviewer` (fresh-context review) and `architect` (design-first work). The runner and reviewer must not edit files. Only Claude Code enforces this: their agent files withhold its file-editing tools (Write and Edit; they keep the shell). In Codex and Copilot the restriction is in their instructions only.
 - **Tiers, not models.** Each role maps to a tier: light, mid, top, or *harness-chosen*. Each harness adapter maps tiers to its own model IDs in one data file, so a new model release means editing one line.
 - **Harness-chosen is a normal setting.** Some harnesses route models automatically (for example GitHub Copilot's automatic model selection). An adapter can leave the model unpinned and let the harness decide.
 - **The user always wins.** An explicit model or effort instruction in the prompt overrides every role and default.
 - **Design-first work starts at the top.** Designing complex code or a high-end user interface starts on the most capable model; later enhancements and fixes fall back to a cheaper capable model.
 - **Skills carry the method.** Portable skills teach the orchestrating session how to delegate, how to write briefs, how to check work with pass/fail gates, and how to review it with a fresh agent.
-- **Safe installation.** One Node.js command generates each harness's native agent files and links the skills. It shows a plan by default, applies only when asked, and never deletes a file it did not generate.
+- **Safe installation.** One Node.js command generates each harness's native agent files and links the skills. It shows a plan by default, applies only when asked, never deletes a file it did not generate, and leaves alone a skill copy you have edited.
 
 ## Usage
 
@@ -37,13 +37,16 @@ Once published, the same commands run as `npx agent-routing-kit plan`.
 
 | Option | Effect |
 |---|---|
-| `--harness claude,codex,copilot` | Act on some harnesses only (default: all three) |
+| `--harness claude,codex,copilot` | The harnesses to act on. Default at user scope: those whose home folder exists (`~/.claude`, `~/.codex`, `~/.copilot`, or the folder their `--<id>-home` flag or environment variable names); the others are reported as "skipped: not installed". Naming a harness installs it even when its folder is absent. Default at project scope: all three |
 | `--scope user` or `--scope project` | Install for you (default), or into a repository so the roles travel with it (`--project <dir>`, default: the current folder) |
-| `--skills auto`, `link` or `copy` | Link skills where that is sound (a junction on Windows, a symbolic link elsewhere), otherwise copy |
+| `--skills auto`, `link` or `copy` | Link skills where that is sound (a junction on Windows, a symbolic link elsewhere), otherwise copy. `auto` links only from a stable source: a source inside `node_modules`, a package cache or the temporary folder is copied |
+| `--force` | Also replace or remove the kit's own skill copies that you edited since they were installed. Never touches files the kit did not install |
 | `--config <file>` | The override file. Default: `%APPDATA%/agent-routing-kit/config.json` on Windows, `~/.config/agent-routing-kit/config.json` on macOS and Linux |
 | `--set <path=value>` | Override one setting for one run, for example `--set harnesses.claude.models.top=opus` |
 | `--source <dir>` | Use your own `roles/` and `skills/` instead of the built-in ones |
 | `--home <dir>` | Use another folder in place of your home folder, for trying the tool out safely |
+
+A location flag or variable that is set but empty (`--home ''`, `--home=`, an empty `CODEX_HOME`) is an error, so a mistyped run never falls back to your real home folder.
 
 ### Choosing models
 
@@ -63,7 +66,9 @@ Precedence: built-in defaults, then the override file, then `--set`. Whatever is
 
 ### What it will and will not touch
 
-Every generated file carries a marker naming its own role. The kit regenerates and removes only files with that marker; a hand-written agent, a copy you saved under another name, and a skills folder it did not install are reported and left alone. See [the safety rules](docs/DESIGN.md#7-safety-rules-invariants).
+Every generated file carries a marker naming its own role. The kit regenerates and removes only files with that marker; a hand-written agent, a copy you saved under another name, and a skills folder it did not install are reported and left alone.
+
+Agent files are regenerated: edit the role source or the overrides, not the generated file. Skill copies are different: each records the SHA-256 of every file it installed, and a copy that no longer matches (a file added, changed or removed) is reported as "modified since installed; left alone" and is neither updated nor removed until you pass `--force`. See [the safety rules](docs/DESIGN.md#7-safety-rules-invariants).
 
 ## Harness support
 

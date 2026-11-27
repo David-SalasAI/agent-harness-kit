@@ -2,6 +2,7 @@
 // both the planner and the executor ask here, the executor again immediately before each change.
 import fs from 'node:fs';
 import path from 'node:path';
+import { matchesManifest } from './files.js';
 import { KIT } from './format.js';
 
 export const SKILL_MARKER_FILE = `.${KIT}.json`;
@@ -14,8 +15,13 @@ export function agentFileState(adapter, file, roleName) {
   return adapter.isGenerated(fs.readFileSync(file, 'utf8'), roleName) ? 'ours' : 'foreign';
 }
 
+/** Drops the Windows extended-length prefix (\\?\) that link targets can carry. */
+function withoutLongPrefix(target) {
+  return target.replace(/^\\\\\?\\/, '');
+}
+
 function comparable(target) {
-  let resolved = path.resolve(target.replace(/^\\\\\?\\/, ''));
+  let resolved = path.resolve(withoutLongPrefix(target));
   if (resolved.length > 1 && /[\\/]$/.test(resolved) && path.dirname(resolved) !== resolved) resolved = resolved.slice(0, -1);
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
@@ -24,10 +30,26 @@ export function samePath(a, b) {
   return comparable(a) === comparable(b);
 }
 
+/** True when `child` is `parent` or lies inside it. */
+export function isInside(child, parent) {
+  const relative = path.relative(comparable(parent), comparable(child));
+  return relative === '' || (relative.split(/[\\/]/)[0] !== '..' && !path.isAbsolute(relative));
+}
+
+/** The real path: links resolved through the nearest folder that exists, the rest of the path appended unchanged. */
+export function realPath(target) {
+  const resolved = path.resolve(target);
+  try { return fs.realpathSync.native(resolved); } catch {
+    const parent = path.dirname(resolved);
+    return parent === resolved ? resolved : path.join(realPath(parent), path.basename(resolved));
+  }
+}
+
 /**
- * 'absent', 'our-link', 'our-copy' or 'foreign'.
+ * 'absent', 'our-link', 'our-copy', 'our-modified-copy' or 'foreign'.
  * Our link: a symbolic link or junction pointing at the folder of the same name inside this kit's skills source.
- * Our copy: a real folder holding the marker file that names the folder's own skill.
+ * Our copy: a real folder holding the marker file that names this kit and the folder's own skill. It is modified when
+ * its files no longer match the manifest in the marker (a file added, changed or missing, or a link inside).
  */
 export function skillState(target, sourceSkillsDir) {
   const name = path.basename(target);
@@ -36,14 +58,16 @@ export function skillState(target, sourceSkillsDir) {
   if (stat.isSymbolicLink()) {
     let linked;
     try { linked = fs.readlinkSync(target); } catch { return 'foreign'; }
-    const resolved = path.resolve(path.dirname(target), linked.replace(/^\\\\\?\\/, ''));
+    const resolved = path.resolve(path.dirname(target), withoutLongPrefix(linked));
     return samePath(resolved, path.join(sourceSkillsDir, name)) ? 'our-link' : 'foreign';
   }
   if (!stat.isDirectory()) return 'foreign';
+  let marker;
+  try { marker = JSON.parse(fs.readFileSync(path.join(target, SKILL_MARKER_FILE), 'utf8')); } catch { return 'foreign'; }
+  if (marker?.generatedBy !== KIT || marker.skill !== name) return 'foreign';
   try {
-    const marker = JSON.parse(fs.readFileSync(path.join(target, SKILL_MARKER_FILE), 'utf8'));
-    return marker.generatedBy === KIT && marker.skill === name ? 'our-copy' : 'foreign';
-  } catch { return 'foreign'; }
+    return matchesManifest(target, marker.files, [SKILL_MARKER_FILE]) ? 'our-copy' : 'our-modified-copy';
+  } catch { return 'our-modified-copy'; }
 }
 
 /** Removes a link without ever following it: the folder it points to is untouched. */
