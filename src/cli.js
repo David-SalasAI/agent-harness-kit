@@ -160,7 +160,7 @@ function render(run, results, applied, command, notes = []) {
   for (const action of run.actions) {
     const titles = action.harnesses.map((id) => allAdapters.find((adapter) => adapter.id === id).title).join(', ');
     const next = {
-      agent: `${titles} agents`, skill: `Skills for ${titles}`, staging: `Left over from an interrupted run (skills for ${titles})`, harness: 'Harnesses',
+      agent: `${titles} agents`, plugin: `${titles} plugin`, skill: `Skills for ${titles}`, staging: `Left over from an interrupted run (skills for ${titles})`, harness: 'Harnesses',
     }[action.kind];
     if (next !== heading) lines.push('', heading = next);
     const result = outcome.get(action);

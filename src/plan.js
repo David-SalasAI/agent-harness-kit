@@ -4,14 +4,15 @@
 //   op    'write' | 'link' | 'copy' | 'remove' (changes)   'ok' (up to date)   'skip' (not ours, or kept: left alone)
 //   kind  'agent' (adapter, role, content)   'skill' (name, source)   'harness' (name: skipped as not installed)
 //         'staging' (name: an item an interrupted run left in the kit's staging folder, or its run lock)
+//         'plugin' (name, adapter: a plugin's manifest, or an item in the kit's plugin folder that the kit left alone)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { matchesManifest, sourceManifest } from './files.js';
 import { NAME_PATTERN, toLf } from './format.js';
 import {
-  SKILL_MARKER_FILE, STAGING_LOCK_NAME, agentFileState, inspect, isInside, lockHolder, lstatOrNull, realPath, samePath,
-  skillState, stagingDirFor, stagingItemState,
+  PLUGIN_MANIFEST, SKILL_MARKER_FILE, STAGING_LOCK_NAME, agentFileState, inspect, isInside, lockHolder, lstatOrNull,
+  pluginBlock, pluginManifestState, realPath, samePath, skillState, stagingDirFor, stagingItemState,
 } from './ownership.js';
 import { resolveEffort, resolveModel } from './tiers.js';
 
@@ -76,8 +77,9 @@ function agentUnits(ctx, adapter, table) {
   return [{ role: { name: adapter.bundle.name }, content, detail: adapter.bundle.detail }];
 }
 
-function planAgents(ctx, actions) {
+function planAgents(ctx, actions, blocked) {
   for (const adapter of ctx.adapters) {
+    if (blocked.has(adapter.id)) continue;
     const { agentsDir } = ctx.locations[adapter.id];
     const table = ctx.settings.harnesses[adapter.id];
     const current = new Set();
@@ -86,10 +88,7 @@ function planAgents(ctx, actions) {
       const file = path.join(agentsDir, role.name + adapter.agentExtension);
       const action = {
         kind: 'agent', harnesses: [adapter.id], adapter, role: role.name, path: file, content,
-        detail: [
-          unit.detail ?? `${role.name}: tier ${tier}, model ${model ?? 'left to the harness'}, effort ${effort ?? 'not set'}`,
-          adapter.experimental,
-        ].filter(Boolean).join('; '),
+        detail: unit.detail ?? `${role.name}: tier ${tier}, model ${model ?? 'left to the harness'}, effort ${effort ?? 'not set'}`,
       };
       current.add(role.name);
       const state = agentFileState(adapter, file, role.name);
@@ -134,7 +133,7 @@ function skillFolders(ctx) {
   return folders;
 }
 
-function planSkills(ctx, actions) {
+function planSkills(ctx, actions, blocked) {
   // Harnesses can share a skills folder; plan each folder once, and uninstall it only when every reader is selected or
   // was skipped as not installed (its home is absent): only an installed, unselected reader keeps the folder.
   const selected = new Set(ctx.adapters.map((adapter) => adapter.id));
@@ -144,8 +143,12 @@ function planSkills(ctx, actions) {
   const stagingDirs = [];
 
   for (const { dir, installers, readers } of skillFolders(ctx)) {
-    const harnesses = installers.filter((id) => selected.has(id));
+    const harnesses = installers.filter((id) => selected.has(id) && !blocked.has(id));
     if (harnesses.length === 0) continue;
+    // A harness that loads only real folders (Antigravity) gets copies, whatever --skills asked for.
+    const copyOnly = ctx.allAdapters.find((adapter) => harnesses.includes(adapter.id) && adapter.skillsMode === 'copy');
+    const mode = copyOnly ? 'copy' : ctx.skillsMode;
+    const copyReason = copyOnly && ctx.skillsMode !== 'copy' ? copyOnly.skillsModeReason : ctx.copyReason;
     const unselected = readers.filter((id) => !selected.has(id) && !notInstalled.has(id));
     for (const name of skills) {
       const source = path.join(ctx.sourceSkillsDir, name);
@@ -154,11 +157,11 @@ function planSkills(ctx, actions) {
       const state = skillState(target, ctx.sourceSkillsDir);
       if (state === 'foreign') actions.push({ ...action, op: 'skip', detail: 'exists and is not this kit\'s link or copy; left alone' });
       else if (state === 'our-modified-copy' && !ctx.force) actions.push({ ...action, op: 'skip', detail: MODIFIED });
-      else if (ctx.skillsMode === 'copy') {
+      else if (mode === 'copy') {
         if (state === 'our-copy' && matchesManifest(target, manifests.get(name), [SKILL_MARKER_FILE])) actions.push({ ...action, op: 'ok' });
-        else actions.push({ ...action, op: 'copy', detail: [action.detail, ctx.copyReason, forced(state)].filter(Boolean).join('; ') });
+        else actions.push({ ...action, op: 'copy', detail: [action.detail, copyReason, forced(state)].filter(Boolean).join('; ') });
       } else if (state === 'our-link') actions.push({ ...action, op: 'ok' });
-      else actions.push({ ...action, op: 'link', fallback: ctx.skillsMode === 'auto', detail: [action.detail, forced(state)].filter(Boolean).join('; ') });
+      else actions.push({ ...action, op: 'link', fallback: mode === 'auto', detail: [action.detail, forced(state)].filter(Boolean).join('; ') });
     }
     // Installed skills that are no longer in the source; the staging folder below is planned even when the skills
     // folder is gone, because an interrupted run can leave items there after the folder was removed.
@@ -232,13 +235,93 @@ function forced(state) {
 }
 
 /**
+ * The manifest of each selected plugin harness (Antigravity), planned before the agents and skills that go inside the
+ * plugin. Returns the ids of the harnesses whose plugin folder the kit must leave alone entirely (ownership.js,
+ * pluginBlock): another plugin, or a folder that is not a plain one.
+ */
+function planPluginManifests(ctx, actions) {
+  const blocked = new Set();
+  for (const adapter of ctx.adapters) {
+    if (!adapter.plugin) continue;
+    const location = ctx.locations[adapter.id];
+    const why = pluginBlock(adapter, location);
+    if (why) {
+      blocked.add(adapter.id);
+      actions.push({ op: 'skip', kind: 'plugin', harnesses: [adapter.id], adapter, name: adapter.plugin.name, path: location.pluginDir, detail: why });
+      continue;
+    }
+    if (ctx.uninstall) continue;
+    const file = path.join(location.pluginDir, PLUGIN_MANIFEST);
+    const content = adapter.plugin.render();
+    const action = {
+      kind: 'plugin', harnesses: [adapter.id], adapter, name: PLUGIN_MANIFEST, path: file, content,
+      detail: `the manifest of the ${adapter.plugin.name} plugin, which holds this harness's agents and skills`,
+    };
+    const ours = pluginManifestState(adapter, file) === 'ours';
+    actions.push({ ...action, op: ours && toLf(fs.readFileSync(file, 'utf8')) === content ? 'ok' : 'write' });
+  }
+  return blocked;
+}
+
+/** Names inside a folder, or none when it is absent or not a plain folder. */
+function entries(dir) {
+  const stat = inspect(dir);
+  return stat?.isDirectory() && !stat.isSymbolicLink() ? fs.readdirSync(dir).sort() : [];
+}
+
+/**
+ * The rest of each plugin the kit owns, after its agents and skills: every item inside that the kit did not generate is
+ * reported and left alone, and on uninstall the manifest goes last. The executor then removes the plugin's folders
+ * that are empty, so the plugin folder stays while anything foreign is in it.
+ */
+function planPluginContents(ctx, actions, blocked) {
+  for (const adapter of ctx.adapters) {
+    if (!adapter.plugin || blocked.has(adapter.id)) continue;
+    const { pluginDir, agentsDir, skillsDir } = ctx.locations[adapter.id];
+    const manifest = path.join(pluginDir, PLUGIN_MANIFEST);
+    const own = [manifest, agentsDir, skillsDir, stagingDirFor(skillsDir)];
+    const planned = (file) => actions.some((action) => samePath(action.path, file));
+    const foreign = [
+      ...entries(pluginDir).map((name) => path.join(pluginDir, name)).filter((file) => !own.some((item) => samePath(item, file))),
+      ...entries(agentsDir).map((name) => path.join(agentsDir, name)).filter((file) => !file.endsWith(adapter.agentExtension)
+        || agentFileState(adapter, file, path.basename(file, adapter.agentExtension)) !== 'ours'),
+      ...entries(skillsDir).map((name) => path.join(skillsDir, name)).filter((file) => skillState(file, ctx.sourceSkillsDir) === 'foreign'),
+    ].filter((file) => !planned(file));
+    const kept = ctx.uninstall ? '; the plugin folder is kept while it holds anything this kit did not generate' : '';
+    for (const file of foreign) {
+      actions.push({
+        op: 'skip', kind: 'plugin', harnesses: [adapter.id], adapter, name: path.basename(file), path: file,
+        detail: `in the kit's ${adapter.plugin.name} plugin but not generated by this kit; left alone${kept}`,
+      });
+    }
+    if (!ctx.uninstall) continue;
+    const tidy = [agentsDir, skillsDir, pluginDir];
+    const manifestState = pluginManifestState(adapter, manifest);
+    if (manifestState === 'ours') {
+      actions.push({
+        op: 'remove', kind: 'plugin', harnesses: [adapter.id], adapter, name: PLUGIN_MANIFEST, path: manifest, tidy,
+        detail: 'generated by this kit; the plugin folder is then removed if nothing else is left in it',
+      });
+    } else if (manifestState === 'absent' && foreign.length === 0 && inspect(pluginDir)) {
+      // What an earlier uninstall kept for the user's items, once they are gone: only empty folders are ever removed.
+      actions.push({
+        op: 'remove', kind: 'plugin', harnesses: [adapter.id], adapter, name: adapter.plugin.name, path: pluginDir, tidy,
+        foldersOnly: true, detail: 'the plugin folder without a manifest, left by an earlier run; removed if nothing is left in it',
+      });
+    }
+  }
+}
+
+/**
  * ctx: { adapters (selected), allAdapters, notInstalled (ids skipped as not installed), roles, settings,
  *        locations: { <id>: { agentsDir, skillsDir, extraSkillsDirs? } }, sourceSkillsDir,
  *        skillsMode: 'auto' | 'link' | 'copy', copyReason, uninstall, force }
  */
 export function buildPlan(ctx) {
   const actions = [];
-  planAgents(ctx, actions);
-  planSkills(ctx, actions);
+  const blocked = planPluginManifests(ctx, actions);
+  planAgents(ctx, actions, blocked);
+  planSkills(ctx, actions, blocked);
+  planPluginContents(ctx, actions, blocked);
   return actions;
 }

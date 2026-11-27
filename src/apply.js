@@ -6,8 +6,8 @@ import path from 'node:path';
 import { assertPlainSourceEntry, hashFile, walk } from './files.js';
 import { KIT, SKILL_MARKER_FILE } from './format.js';
 import {
-  LOCK_STALE_MS, STAGING_LOCK_NAME, agentFileState, inspect, lockHolder, removeItem, samePath, skillState, stagingDirFor,
-  stagingItemState,
+  LOCK_STALE_MS, STAGING_LOCK_NAME, agentFileState, inspect, lockHolder, pluginManifestState, removeItem, samePath,
+  skillState, stagingDirFor, stagingItemState,
 } from './ownership.js';
 import { CHANGE_OPS } from './plan.js';
 
@@ -335,7 +335,42 @@ function staleLockRemoved(action, locks) {
   throw new Error('the staging folder could not be locked, so the lock was left as it is');
 }
 
+/** Writes or removes a plugin's manifest, never one that is not the kit's; a new one is created only if none is there. */
+function executeManifest(action) {
+  if (action.foldersOnly) return 'removed'; // tidyPlugin removes the folders that are empty
+  const state = pluginManifestState(action.adapter, action.path);
+  if (action.op === 'remove') {
+    if (state === 'ours') fs.rmSync(action.path);
+    else if (state !== 'absent') throw new Error(NOT_OURS);
+    return 'removed';
+  }
+  if (state === 'foreign') throw new Error(NOT_OURS);
+  fs.mkdirSync(path.dirname(action.path), { recursive: true });
+  try {
+    fs.writeFileSync(action.path, action.content, { flag: state === 'absent' ? 'wx' : 'w' });
+  } catch (error) {
+    if (error.code === 'EEXIST') throw new Error(NOT_OURS);
+    throw error;
+  }
+  return 'wrote';
+}
+
+/**
+ * After the manifest of a plugin was removed, and the staging folders were released, removes the plugin's folders that
+ * are now empty, innermost first. A folder that still holds anything (a file the kit did not generate) is kept.
+ */
+function tidyPlugin(result) {
+  const dirs = result.action.tidy;
+  for (const dir of dirs) {
+    const stat = inspect(dir);
+    if (!stat?.isDirectory() || stat.isSymbolicLink()) continue;
+    try { fs.rmdirSync(dir); } catch { /* not empty: left alone */ }
+  }
+  if (inspect(dirs.at(-1)) !== null) result.done = 'removed (the plugin folder is kept: it holds items this kit did not generate)';
+}
+
 function executeOne(action, ctx, locks) {
+  if (action.kind === 'plugin') return executeManifest(action);
   if (action.kind === 'agent') {
     const state = agentFileState(action.adapter, action.path, action.role);
     if (action.op === 'remove') {
@@ -363,8 +398,9 @@ function executeOne(action, ctx, locks) {
 export function executePlan(actions, ctx, { report = () => {} } = {}) {
   const changes = actions.filter((action) => CHANGE_OPS.includes(action.op));
   const locks = lockStagingFolders(changes, report);
+  let results;
   try {
-    return changes.map((action) => {
+    results = changes.map((action) => {
       for (const lock of locks) refreshLock(lock);
       try {
         return { action, done: executeOne(action, ctx, locks) };
@@ -375,4 +411,6 @@ export function executePlan(actions, ctx, { report = () => {} } = {}) {
   } finally {
     for (const lock of locks) unlockStaging(lock);
   }
+  for (const result of results) if (result.action.tidy && result.done) tidyPlugin(result);
+  return results;
 }

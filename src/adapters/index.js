@@ -15,7 +15,8 @@
 // Optional:
 //   installMarkers  folders inside the home, one of which must exist for the harness to count as installed when the home
 //                   was not named by --<id>-home (Antigravity: ~/.gemini alone is also Gemini CLI's home)
-//   experimental    a note appended to the detail of every planned agent file while the format awaits a live check
+//   skillsMode      'copy': the harness loads only real skill folders, so its skills folder always gets copies, whatever
+//                   --skills asks for; skillsModeReason is the note shown with each such copy
 //   defaultHome({ home, platform, env }) -> the harness's default home when it is not ~/<homeDirName> (ignored under --home)
 //   defaultHomeHint(platform) -> that default as the help text shows it
 //   homeFromEnv(value, { home, platform, env }) -> the home its variable names, or undefined when the harness treats the
@@ -24,6 +25,10 @@
 // Optional, for a harness with no per-role agent files (Hermes Agent):
 //   bundle          { name, detail }: one file <agentsDir>/<name><agentExtension> for all roles, made by
 //   renderBundle({ entries, skillsDir, mid }) -> file text; entries are { role, tier, model, effort }, mid is the mid tier
+// Optional, for a harness that receives everything as one plugin the kit owns (Antigravity):
+//   plugin          { name, render() -> manifest text, isGenerated(text) -> true only for the kit's manifest }; locations
+//                   then also returns pluginDir, holding <pluginDir>/plugin.json, and agentsDir and skillsDir inside it.
+//                   The plugin folder is left alone entirely when its manifest is not the kit's (src/ownership.js)
 import claude from './claude.js';
 import codex from './codex.js';
 import copilot from './copilot.js';

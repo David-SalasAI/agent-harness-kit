@@ -34,10 +34,11 @@ function sandbox(t, dirs = ['.gemini', '.hermes']) {
   return { root, home };
 }
 
-function cli(home, args) {
+/** Runs the CLI in process with a scratch home; skills are copied unless `skills` names another mode. */
+function cli(home, args, { skills = 'copy' } = {}) {
   let out = '';
   let err = '';
-  const code = run([...args, '--skills', 'copy', '--home', home, '--json'], {
+  const code = run([...args, '--skills', skills, '--home', home, '--json'], {
     env: {}, osHome: home, cwd: home, stdout: (text) => { out += text; }, stderr: (text) => { err += text; },
   });
   const actions = out ? JSON.parse(out).actions : [];
@@ -67,11 +68,47 @@ function frontMatter(text) {
 
 const toolList = (value) => /^\[(.*)\]$/.exec(value)[1].split(', ');
 
-test('Antigravity agent files: subagent, explicit native tools, tier-mapped model, no effort', (t) => {
+const pluginDir = (home) => path.join(home, '.gemini', 'config', 'plugins', 'agent-routing-kit');
+
+/** Every item below a folder, as forward-slash relative paths; links are listed and never followed. */
+function tree(dir) {
+  return walk(dir).map((entry) => `${entry.path.replaceAll('\\', '/')}${entry.type === 'dir' ? '/' : ''}${entry.type === 'link' ? ' (link)' : ''}`).sort();
+}
+
+test('Antigravity: one kit-owned plugin with plugin.json, five agents and copied skills, and nothing else', (t) => {
   const { home } = sandbox(t);
   const result = cli(home, ['apply', '--harness', 'antigravity']);
   assert.equal(result.code, 0, result.err);
-  const dir = path.join(home, '.gemini', 'config', 'agents');
+  const plugin = pluginDir(home);
+  // Only the plugin is written: not ~/.gemini/config/agents or skills, and not the shared ~/.agents/skills.
+  assert.deepEqual(tree(home), [
+    '.gemini/', '.gemini/config/', '.gemini/config/plugins/', '.gemini/config/plugins/agent-routing-kit/',
+    ...tree(plugin).map((item) => `.gemini/config/plugins/agent-routing-kit/${item}`), '.hermes/',
+  ].sort());
+  assert.ok(!fs.existsSync(path.join(home, '.gemini', 'config', 'agents')));
+  assert.ok(!fs.existsSync(path.join(home, '.gemini', 'config', 'skills')));
+  assert.ok(!fs.existsSync(path.join(home, '.agents')));
+  assert.deepEqual(fs.readdirSync(plugin).sort(), ['agents', 'plugin.json', 'skills']);
+
+  const manifest = JSON.parse(fs.readFileSync(path.join(plugin, 'plugin.json'), 'utf8'));
+  assert.equal(manifest.name, 'agent-routing-kit');
+  assert.equal(manifest.generatedBy, 'agent-routing-kit');
+  assert.equal(typeof manifest.description, 'string');
+  assert.ok(manifest.description.length > 0);
+
+  // Skills are real copies, each with the kit's marker and manifest of its files.
+  const skills = fs.readdirSync(path.join(plugin, 'skills'));
+  assert.deepEqual(skills, ['routing-kit-placeholder']);
+  for (const skill of skills) {
+    const dir = path.join(plugin, 'skills', skill);
+    assert.ok(fs.lstatSync(dir).isDirectory() && !fs.lstatSync(dir).isSymbolicLink(), skill);
+    const marker = JSON.parse(fs.readFileSync(path.join(dir, '.agent-routing-kit.json'), 'utf8'));
+    assert.equal(marker.generatedBy, 'agent-routing-kit');
+    assert.equal(marker.skill, skill);
+    assert.deepEqual(Object.keys(marker.files), ['SKILL.md']);
+  }
+
+  const dir = path.join(plugin, 'agents');
   assert.deepEqual(fs.readdirSync(dir).sort(), ROLES.map((role) => `${role}.md`));
   const expectedModel = { architect: 'pro', implementer: 'flash', researcher: 'flash', reviewer: 'inherit', runner: 'flash' };
   for (const role of ROLES) {
@@ -90,9 +127,114 @@ test('Antigravity agent files: subagent, explicit native tools, tier-mapped mode
   assert.deepEqual(tools('reviewer'), ['read_file', 'run_command', 'manage_task', 'search_web']);
   assert.ok(!tools('reviewer').includes('edit_file') && !tools('reviewer').includes('write_file'));
   assert.deepEqual(tools('implementer'), NATIVE_TOOLS);
-  // Skills go to the shared folder Antigravity also reads, never to its own, where they would appear twice.
-  assert.ok(!fs.existsSync(path.join(home, '.gemini', 'config', 'skills')));
-  assert.ok(fs.existsSync(path.join(home, '.agents', 'skills')));
+  // The action details carry no "experimental" label any more: plugins were verified in the app.
+  for (const action of result.actions) assert.doesNotMatch(action.detail ?? '', /experimental/);
+});
+
+test('Antigravity: a second apply changes nothing, and uninstall removes the whole plugin', (t) => {
+  const { home } = sandbox(t);
+  assert.equal(cli(home, ['apply', '--harness', 'antigravity']).code, 0);
+  const before = snapshot(pluginDir(home));
+  const again = cli(home, ['apply', '--harness', 'antigravity']);
+  assert.equal(again.code, 0, again.err);
+  assert.deepEqual(again.actions.filter((action) => action.op !== 'ok'), []);
+  assert.equal(again.ops('ok').length, 1 + ROLES.length + 1, 'plugin.json, five agents, one skill');
+  assert.deepEqual(snapshot(pluginDir(home)), before);
+  const removed = cli(home, ['uninstall', '--apply', '--harness', 'antigravity']);
+  assert.equal(removed.code, 0, removed.err);
+  assert.equal(removed.actions.at(-1).name, 'plugin.json', 'the manifest goes last');
+  assert.ok(!fs.existsSync(pluginDir(home)));
+  assert.deepEqual(fs.readdirSync(path.join(home, '.gemini', 'config', 'plugins')), []);
+});
+
+test('Antigravity: items a user adds inside the plugin are reported, kept, and keep the folder on uninstall', (t) => {
+  const { home } = sandbox(t);
+  assert.equal(cli(home, ['apply', '--harness', 'antigravity']).code, 0);
+  const plugin = pluginDir(home);
+  const added = {
+    'rules/AGENTS.md': '# my rules\n',
+    'agents/my-agent.md': '---\nname: my-agent\n---\nmine\n',
+    'skills/my-skill/SKILL.md': '---\nname: my-skill\n---\nmine\n',
+  };
+  for (const [file, text] of Object.entries(added)) {
+    fs.mkdirSync(path.dirname(path.join(plugin, file)), { recursive: true });
+    fs.writeFileSync(path.join(plugin, file), text);
+  }
+  const applied = cli(home, ['apply', '--harness', 'antigravity']);
+  assert.equal(applied.code, 0, applied.err);
+  const reported = (result) => result.ops('skip').filter((action) => action.kind === 'plugin').map((action) => action.name).sort();
+  assert.deepEqual(reported(applied), ['my-agent.md', 'my-skill', 'rules']);
+
+  const removed = cli(home, ['uninstall', '--apply', '--harness', 'antigravity']);
+  assert.equal(removed.code, 0, removed.err);
+  assert.deepEqual(reported(removed), ['my-agent.md', 'my-skill', 'rules']);
+  assert.match(removed.actions.find((action) => action.name === 'rules').detail, /plugin folder is kept/);
+  assert.match(removed.actions.at(-1).done, /plugin folder is kept/);
+  const left = Object.fromEntries(Object.entries(snapshot(plugin)).map(([file, text]) => [file.replaceAll('\\', '/'), text]));
+  assert.deepEqual(left, added, 'only the user\'s items remain, unchanged');
+
+  // Once the user's items are gone, the next uninstall removes the empty folders.
+  for (const dir of ['rules', 'agents', 'skills']) fs.rmSync(path.join(plugin, dir), { recursive: true });
+  assert.equal(cli(home, ['uninstall', '--apply', '--harness', 'antigravity']).code, 0);
+  assert.ok(!fs.existsSync(plugin));
+});
+
+test('Antigravity: a plugin.json the kit did not generate is never overwritten, and nothing is written into that plugin', (t) => {
+  const { home } = sandbox(t);
+  const plugin = pluginDir(home);
+  fs.mkdirSync(plugin, { recursive: true });
+  // The kit's own name, but no marker: another plugin that happens to use this folder.
+  const theirs = '{\n  // another plugin\n  "name": "agent-routing-kit",\n  "description": "not the kit"\n}\n';
+  fs.writeFileSync(path.join(plugin, 'plugin.json'), theirs);
+  for (const command of [['plan'], ['apply'], ['uninstall', '--apply']]) {
+    const result = cli(home, [...command, '--harness', 'antigravity']);
+    assert.equal(result.code, 0, result.err);
+    const plugins = result.actions.filter((action) => action.kind === 'plugin');
+    assert.deepEqual(plugins.map((action) => action.op), ['skip'], command.join(' '));
+    assert.match(plugins[0].detail, /not generated by this kit, so this folder is another plugin/);
+    assert.deepEqual(result.actions.filter((action) => action.op !== 'skip'), [], `${command.join(' ')}: no change planned`);
+  }
+  assert.deepEqual(fs.readdirSync(plugin), ['plugin.json']);
+  assert.equal(fs.readFileSync(path.join(plugin, 'plugin.json'), 'utf8'), theirs);
+  // The marker must be exact: a near miss is foreign too.
+  fs.writeFileSync(path.join(plugin, 'plugin.json'), '{"name":"agent-routing-kit","generatedBy":"agent-routing-kit-fork"}\n');
+  assert.deepEqual(cli(home, ['apply', '--harness', 'antigravity']).ops('skip').map((action) => action.kind), ['plugin']);
+  assert.deepEqual(fs.readdirSync(plugin), ['plugin.json']);
+});
+
+test('Antigravity: skills are copied, never linked, whatever --skills asks for', (t) => {
+  const { home } = sandbox(t);
+  for (const skills of ['link', 'auto']) {
+    const result = cli(home, ['apply', '--harness', 'antigravity'], { skills });
+    assert.equal(result.code, 0, result.err);
+    assert.ok(!tree(home).some((item) => item.endsWith('(link)')), `--skills ${skills}: no link anywhere`);
+    assert.deepEqual(result.ops('link'), []);
+    const dir = path.join(pluginDir(home), 'skills', 'routing-kit-placeholder');
+    assert.ok(fs.lstatSync(dir).isDirectory() && !fs.lstatSync(dir).isSymbolicLink());
+    assert.ok(fs.existsSync(path.join(dir, '.agent-routing-kit.json')));
+    cli(home, ['uninstall', '--apply', '--harness', 'antigravity']);
+  }
+  // With another harness on the shared folder, that folder is linked while Antigravity's plugin still gets a copy.
+  const both = cli(home, ['apply', '--harness', 'antigravity,codex'], { skills: 'link' });
+  assert.equal(both.code, 0, both.err);
+  assert.deepEqual(both.ops('link').map((action) => action.harnesses), [['codex']]);
+  assert.deepEqual(both.ops('copy').map((action) => action.harnesses), [['antigravity']]);
+  assert.match(both.ops('copy')[0].detail, /Antigravity does not load linked skills/);
+  assert.ok(!tree(pluginDir(home)).some((item) => item.endsWith('(link)')));
+  cli(home, ['uninstall', '--apply', '--harness', 'antigravity,codex']);
+});
+
+test('Antigravity: a plugin folder that is a link is left alone, and nothing is written through it', (t) => {
+  const { root, home } = sandbox(t);
+  const elsewhere = path.join(root, 'elsewhere');
+  fs.mkdirSync(elsewhere);
+  fs.mkdirSync(path.dirname(pluginDir(home)), { recursive: true });
+  fs.symlinkSync(elsewhere, pluginDir(home), 'junction');
+  const result = cli(home, ['apply', '--harness', 'antigravity']);
+  assert.equal(result.code, 0, result.err);
+  assert.deepEqual(result.actions.filter((action) => action.kind === 'plugin').map((action) => action.op), ['skip']);
+  assert.match(result.actions.find((action) => action.kind === 'plugin').detail, /not a plain folder/);
+  assert.deepEqual(fs.readdirSync(elsewhere), []);
 });
 
 test('nativeTools: translation, deny lists, overrides, and a misnamed tool is an error', () => {
@@ -212,13 +354,18 @@ test('Hermes default home: the platform default only when no --home relocates th
   assert.equal(resolvePaths({ ...base, platform: 'linux', env: {}, options: { 'hermes-home': '/h', 'antigravity-home': '/g' } }).homes.antigravity, path.resolve('/g'));
 });
 
-test('project scope: Antigravity writes .agents/agents, Hermes is skipped as user scope only', (t) => {
+test('project scope: Antigravity writes its plugin under .agents/plugins, Hermes is skipped as user scope only', (t) => {
   const { root, home } = sandbox(t, []);
   const project = path.join(root, 'repo');
   fs.mkdirSync(project);
   const result = cli(home, ['apply', '--scope', 'project', '--project', project]);
   assert.equal(result.code, 0, result.err);
-  assert.deepEqual(fs.readdirSync(path.join(project, '.agents', 'agents')).sort(), ROLES.map((role) => `${role}.md`));
+  const plugin = path.join(project, '.agents', 'plugins', 'agent-routing-kit');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(plugin, 'plugin.json'), 'utf8')).generatedBy, 'agent-routing-kit');
+  assert.deepEqual(fs.readdirSync(path.join(plugin, 'agents')).sort(), ROLES.map((role) => `${role}.md`));
+  assert.ok(fs.existsSync(path.join(plugin, 'skills', 'routing-kit-placeholder', '.agent-routing-kit.json')));
+  assert.ok(!fs.existsSync(path.join(project, '.agents', 'agents')));
+  // The shared project skills folder is still installed, for Codex and Copilot.
   assert.ok(fs.existsSync(path.join(project, '.agents', 'skills', 'routing-kit-placeholder')));
   const hermesSkip = result.actions.find((action) => action.name === 'hermes');
   assert.equal(hermesSkip.op, 'skip');
@@ -253,7 +400,7 @@ test('absent homes are skipped by default; a shared skills folder is kept only f
   const skills = path.join(home, '.agents', 'skills', 'routing-kit-placeholder');
   // Named explicitly, codex alone does not remove the folder its unselected readers also use.
   const kept = cli(home, ['uninstall', '--apply', '--harness', 'codex']);
-  assert.match(kept.actions.find((action) => action.kind === 'skill').detail, /antigravity.*hermes.*, which are not selected$/);
+  assert.match(kept.actions.find((action) => action.kind === 'skill').detail, /also serves copilot, hermes, which are not selected$/);
   assert.ok(fs.existsSync(skills));
   // A plain uninstall: Antigravity, Hermes, Claude Code and Copilot are skipped as not installed and no longer keep it.
   const plain = cli(home, ['uninstall', '--apply']);
@@ -294,17 +441,13 @@ test('Antigravity is detected by ~/.gemini/antigravity or ~/.gemini/config, not 
   assert.ok(!isSkipped(cli(home, ['plan', '--antigravity-home', elsewhere])));
 });
 
-test('Antigravity agent actions are marked experimental in plan and apply', (t) => {
+test('Antigravity plan text: the plugin under its own heading, and no experimental label', (t) => {
   const { home } = sandbox(t);
-  for (const command of ['plan', 'apply']) {
-    const result = cli(home, [command, '--harness', 'antigravity']);
-    const agents = result.actions.filter((action) => action.kind === 'agent');
-    assert.equal(agents.length, ROLES.length);
-    for (const action of agents) assert.match(action.detail, /; experimental: a live run has not yet confirmed/, command);
-  }
   let text = '';
   run(['plan', '--harness', 'antigravity', '--home', home], { env: {}, osHome: home, cwd: home, stdout: (chunk) => { text += chunk; }, stderr: () => {} });
-  assert.match(text, /experimental: a live run has not yet confirmed/);
+  assert.match(text, /^Google Antigravity plugin$/m);
+  assert.match(text, /plugin\.json/);
+  assert.doesNotMatch(text, /experimental/);
 });
 
 test('Hermes: a marked copy under another *.agent-routing-kit.yaml name is never planned, rewritten or removed', (t) => {

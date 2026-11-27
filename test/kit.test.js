@@ -525,7 +525,7 @@ test('skills can be copied; copies are updated, converted and removed only when 
   // The shared folder is kept while a harness that uses it is not being uninstalled.
   const partial = cli(home, ['uninstall', '--apply', '--source', source, '--harness', 'codex']);
   assert.ok(fs.existsSync(copied));
-  assert.match(partial.ops('skip')[0].detail, /also serves copilot, antigravity, hermes, which are not selected$/);
+  assert.match(partial.ops('skip')[0].detail, /also serves copilot, hermes, which are not selected$/);
   cli(home, ['uninstall', '--apply', '--source', source]);
   assert.deepEqual(fs.readdirSync(path.join(home, '.agents', 'skills')), ['my-copy']);
 });
@@ -633,7 +633,7 @@ test('a skills folder reached through a link is recognised as shared', (t) => {
   assert.deepEqual(skills[0].harnesses, ['claude', 'codex', 'copilot']);
 
   const partial = cli(home, ['uninstall', '--apply', '--source', source, '--harness', 'claude']);
-  assert.match(partial.ops('skip')[0].detail, /also serves codex, copilot, antigravity, hermes, which are not selected$/);
+  assert.match(partial.ops('skip')[0].detail, /also serves codex, copilot, hermes, which are not selected$/);
   assert.ok(fs.existsSync(path.join(claudeSkills, 'sample-skill')));
   cli(home, ['uninstall', '--apply', '--source', source]);
   assert.deepEqual(fs.readdirSync(claudeSkills), []);
@@ -683,7 +683,7 @@ test('at user scope a harness without a home folder is skipped unless named with
   assert.ok(fs.existsSync(path.join(home, '.codex', 'agents', 'runner.toml')));
   assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'routing-kit-placeholder')));
   assert.ok(!fs.existsSync(path.join(home, '.claude')) && !fs.existsSync(path.join(home, '.copilot')));
-  // Copilot, Antigravity and Hermes also read the shared skills folder, but none is installed: a plain uninstall
+  // Copilot and Hermes also read the shared skills folder, but none is installed: a plain uninstall
   // removes the skills there instead of keeping them for harnesses that are absent.
   const plain = cli(home, ['uninstall', '--apply', '--no-default-harness']);
   assert.equal(plain.code, 0, plain.err);

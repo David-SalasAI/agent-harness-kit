@@ -5,10 +5,15 @@
 //     enforces the list it is given. A tool name it does not know can hang the subagent, so only its six native names are
 //     ever written; anything else is an error here, not in the harness.
 //   - `model` accepts only `inherit`, `flash` or `pro`, and there is no effort field.
-// Skills are not installed into the harness's own folder: it reads the shared ~/.agents/skills (and .agents/skills in a
-// project), so a second copy under ~/.gemini/config/skills would appear twice.
+//
+// Everything is installed as ONE plugin the kit owns: <home>/config/plugins/agent-routing-kit/ at user scope and
+// <project>/.agents/plugins/agent-routing-kit/ at project scope, holding plugin.json, agents/<role>.md and
+// skills/<skill>/. A live run (27 November 2026) showed plugins load in the desktop app and the VS Code extension, inside
+// and outside a project, while the shared ~/.agents/skills is read only in a project and its links are skipped. Skills in
+// the plugin are therefore always real copies, never links (skillsMode 'copy'), and nothing is written to
+// ~/.gemini/config/agents or ~/.gemini/config/skills.
 import path from 'node:path';
-import { isGeneratedMarkdown, quoted, renderMarkdownAgent, yamlScalar } from '../format.js';
+import { KIT, isGeneratedMarkdown, quoted, renderMarkdownAgent, toLf, yamlScalar } from '../format.js';
 
 export const NATIVE_TOOLS = ['read_file', 'edit_file', 'write_file', 'run_command', 'manage_task', 'search_web'];
 export const MODELS = ['inherit', 'flash', 'pro'];
@@ -21,6 +26,26 @@ const FROM_CLAUDE = {
   Bash: ['run_command', 'manage_task'],
   WebSearch: ['search_web'], WebFetch: ['search_web'],
 };
+
+/** The plugin's folder name and manifest name. Antigravity keys a plugin by its folder; names share one namespace. */
+export const PLUGIN_NAME = KIT;
+
+/**
+ * plugin.json: plain JSON (Antigravity parses it as JSONC). `generatedBy` is the kit's marker; Antigravity discards an
+ * unknown top-level field without error (its built-in plugin skill, read 27 November 2026), so the marker is inert there.
+ */
+function renderManifest() {
+  return JSON.stringify({
+    name: PLUGIN_NAME,
+    description: 'Subagent roles that route delegated work to a suitable model tier, and the skills that go with them. Generated; rerun the generator to change it.',
+    generatedBy: KIT,
+  }, null, 2) + '\n';
+}
+
+/** True only for a manifest this kit generated: valid JSON whose `generatedBy` is exactly the kit's name. */
+function isGeneratedManifest(text) {
+  try { return JSON.parse(toLf(text))?.generatedBy === KIT; } catch { return false; }
+}
 
 const list = (value) => value.split(',').map((item) => item.trim()).filter(Boolean);
 
@@ -52,16 +77,18 @@ export default {
   homeDirName: '.gemini',
   // ~/.gemini alone is also Gemini CLI's home: Antigravity counts as installed only with one of these inside it.
   installMarkers: ['antigravity', 'config'],
-  // Shown with every planned agent file until a live run confirms the agents folder and model values (DESIGN section 11).
-  experimental: 'experimental: a live run has not yet confirmed that Antigravity loads agents from this folder',
   agentExtension: '.md',
   roleKeys: ['tools'],
+  // Antigravity skips linked skill folders, so the kit always copies into the plugin, whatever --skills says.
+  skillsMode: 'copy',
+  skillsModeReason: 'copied, not linked: Antigravity does not load linked skills',
+  plugin: { name: PLUGIN_NAME, render: renderManifest, isGenerated: isGeneratedManifest },
 
-  locations({ scope, home, project, agentsSkillsDir }) {
-    if (scope === 'project') {
-      return { agentsDir: path.join(project, '.agents', 'agents'), skillsDir: path.join(project, '.agents', 'skills') };
-    }
-    return { agentsDir: path.join(home, 'config', 'agents'), skillsDir: agentsSkillsDir };
+  locations({ scope, home, project }) {
+    const pluginDir = scope === 'project'
+      ? path.join(project, '.agents', 'plugins', PLUGIN_NAME)
+      : path.join(home, 'config', 'plugins', PLUGIN_NAME);
+    return { pluginDir, agentsDir: path.join(pluginDir, 'agents'), skillsDir: path.join(pluginDir, 'skills') };
   },
 
   render({ role, model }) {
