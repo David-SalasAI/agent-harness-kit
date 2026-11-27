@@ -21,7 +21,9 @@ export function givenLocation(value, what) {
  * --home (or AGENT_ROUTING_KIT_HOME) relocates everything derived from the user's home folder, and then outranks the
  * harnesses' own environment variables, so a run pointed at a scratch home can never reach the real one.
  * Precedence per harness home: --<id>-home, then --home, then the harness's own variable, then the real home.
- * Every location flag and variable that is set must be non-empty (see givenLocation), whether or not it is used.
+ * Every location flag and variable that is set must be non-empty (see givenLocation), whether or not it is used, except a
+ * harness variable that its adapter reads itself (homeFromEnv: Hermes treats a blank HERMES_HOME as unset).
+ * namedHomes: the ids whose home was named by --<id>-home or the harness's own variable rather than derived.
  */
 export function resolvePaths({ options, env, platform, osHome, cwd, adapters }) {
   const abs = (value) => path.resolve(cwd, value);
@@ -34,14 +36,18 @@ export function resolvePaths({ options, env, platform, osHome, cwd, adapters }) 
   const home = givenHome !== undefined ? abs(givenHome) : osHome;
 
   const homes = {};
+  const namedHomes = new Set();
   for (const adapter of adapters) {
     const own = flag(`${adapter.id}-home`);
-    const fromEnv = adapter.homeEnv ? variable(adapter.homeEnv) : undefined;
+    let fromEnv;
+    if (adapter.homeEnv && adapter.homeFromEnv) fromEnv = adapter.homeFromEnv(env[adapter.homeEnv], { home, platform, env });
+    else if (adapter.homeEnv) fromEnv = variable(adapter.homeEnv);
     if (own !== undefined) homes[adapter.id] = abs(own);
     else if (givenHome === undefined && fromEnv !== undefined) homes[adapter.id] = abs(fromEnv);
     else homes[adapter.id] = adapter.defaultHome && givenHome === undefined
       ? adapter.defaultHome({ home, platform, env })
       : path.join(home, adapter.homeDirName);
+    if (own !== undefined || (givenHome === undefined && fromEnv !== undefined)) namedHomes.add(adapter.id);
   }
 
   const skillsFlag = flag('agents-skills-dir');
@@ -62,7 +68,7 @@ export function resolvePaths({ options, env, platform, osHome, cwd, adapters }) 
     configPath = path.join(base, KIT, 'config.json');
   }
 
-  return { home, homes, agentsSkillsDir, project, configPath, configRequired };
+  return { home, homes, namedHomes, agentsSkillsDir, project, configPath, configRequired };
 }
 
 /** Reads the override file. A missing file is an error only when the user named it. */

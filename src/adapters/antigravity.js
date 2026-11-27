@@ -50,6 +50,10 @@ export default {
   title: 'Google Antigravity',
   homeEnv: null,
   homeDirName: '.gemini',
+  // ~/.gemini alone is also Gemini CLI's home: Antigravity counts as installed only with one of these inside it.
+  installMarkers: ['antigravity', 'config'],
+  // Shown with every planned agent file until a live run confirms the agents folder and model values (DESIGN section 11).
+  experimental: 'experimental: a live run has not yet confirmed that Antigravity loads agents from this folder',
   agentExtension: '.md',
   roleKeys: ['tools'],
 

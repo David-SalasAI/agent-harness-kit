@@ -223,14 +223,148 @@ test('project scope: Antigravity writes .agents/agents, Hermes is skipped as use
   assert.equal(hermesSkip.op, 'skip');
   assert.match(hermesSkip.detail, /user scope only/);
   assert.deepEqual(fs.readdirSync(home), [], 'the home is untouched');
+  // Hermes not selected at all: no note about it.
+  const named = cli(home, ['plan', '--scope', 'project', '--project', project, '--harness', 'antigravity']);
+  assert.equal(named.code, 0, named.err);
+  assert.equal(named.actions.find((action) => action.name === 'hermes'), undefined);
 });
 
-test('absent homes are skipped by default, and a skills folder shared with Antigravity and Hermes is kept for them', (t) => {
+test('project scope: Hermes named with --harness is a usage error, and nothing is written', (t) => {
+  const { root, home } = sandbox(t, []);
+  const project = path.join(root, 'repo');
+  fs.mkdirSync(project);
+  for (const command of ['plan', 'apply', 'uninstall']) {
+    for (const harness of ['hermes', 'claude,hermes']) {
+      const result = cli(home, [command, '--scope', 'project', '--project', project, '--harness', harness]);
+      assert.equal(result.code, 2, `${command} --harness ${harness}`);
+      assert.match(result.err, /--harness hermes: Hermes Agent supports user scope only .*--scope project/);
+    }
+  }
+  assert.deepEqual(fs.readdirSync(project), [], 'nothing written into the project');
+  assert.deepEqual(fs.readdirSync(home), [], 'nothing written into the home');
+});
+
+test('absent homes are skipped by default; a shared skills folder is kept only for installed, unselected readers', (t) => {
   const { home } = sandbox(t, ['.codex']);
   const result = cli(home, ['apply']);
   assert.deepEqual(result.ops('skip').map((action) => action.name).sort(), ['antigravity', 'claude', 'copilot', 'hermes']);
   assert.ok(!fs.existsSync(path.join(home, '.gemini')) && !fs.existsSync(path.join(home, '.hermes')));
+  const skills = path.join(home, '.agents', 'skills', 'routing-kit-placeholder');
+  // Named explicitly, codex alone does not remove the folder its unselected readers also use.
   const kept = cli(home, ['uninstall', '--apply', '--harness', 'codex']);
-  assert.match(kept.actions.find((action) => action.kind === 'skill').detail, /antigravity.*hermes|hermes.*antigravity/);
-  assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'routing-kit-placeholder')));
+  assert.match(kept.actions.find((action) => action.kind === 'skill').detail, /antigravity.*hermes.*, which are not selected$/);
+  assert.ok(fs.existsSync(skills));
+  // A plain uninstall: Antigravity, Hermes, Claude Code and Copilot are skipped as not installed and no longer keep it.
+  const plain = cli(home, ['uninstall', '--apply']);
+  assert.equal(plain.code, 0, plain.err);
+  assert.deepEqual(plain.actions.filter((action) => action.kind === 'skill').map((action) => action.op), ['remove']);
+  assert.ok(!fs.existsSync(skills));
+});
+
+test('a plain uninstall keeps a shared skills folder for an installed reader it was told to leave out', (t) => {
+  const { home } = sandbox(t, ['.codex', '.hermes']);
+  const skills = path.join(home, '.agents', 'skills', 'routing-kit-placeholder');
+  assert.equal(cli(home, ['apply', '--harness', 'codex']).code, 0);
+  // Hermes is installed (its home exists) but not selected: it keeps the folder, in the singular.
+  const kept = cli(home, ['uninstall', '--apply', '--harness', 'codex,copilot,antigravity,claude']);
+  assert.match(kept.actions.find((action) => action.kind === 'skill').detail, /also serves hermes, which is not selected$/);
+  assert.ok(fs.existsSync(skills));
+  // By default Hermes is selected, because its home exists; the absent ones do not block.
+  assert.equal(cli(home, ['uninstall', '--apply']).code, 0);
+  assert.ok(!fs.existsSync(skills));
+});
+
+test('Antigravity is detected by ~/.gemini/antigravity or ~/.gemini/config, not by a Gemini CLI home alone', (t) => {
+  const { root, home } = sandbox(t, ['.gemini']);
+  fs.writeFileSync(path.join(home, '.gemini', 'settings.json'), '{}\n');
+  const isSkipped = (result) => result.actions.some((action) => action.kind === 'harness' && action.name === 'antigravity');
+  const geminiOnly = cli(home, ['plan']);
+  assert.equal(geminiOnly.code, 0, geminiOnly.err);
+  assert.ok(isSkipped(geminiOnly), 'a home with only ~/.gemini/settings.json is not Antigravity');
+  assert.ok(!geminiOnly.actions.some((action) => action.kind === 'agent' && action.harnesses.includes('antigravity')));
+  for (const marker of ['antigravity', 'config']) {
+    fs.mkdirSync(path.join(home, '.gemini', marker));
+    assert.ok(!isSkipped(cli(home, ['plan'])), `~/.gemini/${marker} marks Antigravity as installed`);
+    fs.rmdirSync(path.join(home, '.gemini', marker));
+  }
+  // A folder an override names counts by itself.
+  const elsewhere = path.join(root, 'antigravity-elsewhere');
+  fs.mkdirSync(elsewhere);
+  assert.ok(!isSkipped(cli(home, ['plan', '--antigravity-home', elsewhere])));
+});
+
+test('Antigravity agent actions are marked experimental in plan and apply', (t) => {
+  const { home } = sandbox(t);
+  for (const command of ['plan', 'apply']) {
+    const result = cli(home, [command, '--harness', 'antigravity']);
+    const agents = result.actions.filter((action) => action.kind === 'agent');
+    assert.equal(agents.length, ROLES.length);
+    for (const action of agents) assert.match(action.detail, /; experimental: a live run has not yet confirmed/, command);
+  }
+  let text = '';
+  run(['plan', '--harness', 'antigravity', '--home', home], { env: {}, osHome: home, cwd: home, stdout: (chunk) => { text += chunk; }, stderr: () => {} });
+  assert.match(text, /experimental: a live run has not yet confirmed/);
+});
+
+test('Hermes: a marked copy under another *.agent-routing-kit.yaml name is never planned, rewritten or removed', (t) => {
+  const { home } = sandbox(t);
+  assert.equal(cli(home, ['apply', '--harness', 'hermes']).code, 0);
+  const generated = path.join(home, '.hermes', 'routing.agent-routing-kit.yaml');
+  assert.match(fs.readFileSync(generated, 'utf8').split('\n')[0], /^# GENERATED by agent-routing-kit as routing\.agent-routing-kit\.yaml /);
+  const copy = path.join(home, '.hermes', 'routing-backup-before-merge.agent-routing-kit.yaml');
+  fs.copyFileSync(generated, copy);
+  const original = fs.readFileSync(copy, 'utf8');
+  const touchesCopy = (result) => result.actions.some((action) => action.path === copy);
+  const applied = cli(home, ['apply', '--harness', 'hermes']);
+  assert.equal(applied.code, 0, applied.err);
+  assert.ok(!touchesCopy(applied), 'apply does not plan the copy');
+  const removed = cli(home, ['uninstall', '--apply', '--harness', 'hermes']);
+  assert.equal(removed.code, 0, removed.err);
+  assert.ok(!touchesCopy(removed), 'uninstall does not plan the copy');
+  assert.ok(!fs.existsSync(generated), 'the generated file itself is removed');
+  assert.equal(fs.readFileSync(copy, 'utf8'), original, 'the copy is untouched');
+  assert.equal(hermes.isGenerated(original, 'routing-backup-before-merge'), false);
+  assert.equal(hermes.isGenerated(original, 'routing'), true);
+});
+
+test('HERMES_HOME is read as Hermes reads it: ~ and variables expanded, blank unset, never suffixed', () => {
+  const osHome = path.resolve('/real');
+  const base = { cwd: path.resolve('/work'), osHome, adapters, options: {} };
+  const hermesHome = (platform, env, options = {}) => resolvePaths({ ...base, platform, env, options }).homes.hermes;
+  for (const platform of ['linux', 'win32']) {
+    assert.equal(hermesHome(platform, { HERMES_HOME: '~' }), osHome, `${platform}: ~`);
+    assert.equal(hermesHome(platform, { HERMES_HOME: '~/h' }), path.join(osHome, 'h'), `${platform}: ~/`);
+    assert.equal(hermesHome(platform, { HERMES_HOME: '  ~/h  ' }), path.join(osHome, 'h'), `${platform}: trimmed first`);
+    assert.equal(hermesHome(platform, { HERMES_HOME: '~user/h' }), path.resolve('/work', '~user/h'), `${platform}: ~user as written`);
+    const root = path.resolve('/data');
+    assert.equal(hermesHome(platform, { HERMES_HOME: '$ROOT/h', ROOT: root }), path.join(root, 'h'), `${platform}: $VAR`);
+    assert.equal(hermesHome(platform, { HERMES_HOME: '${ROOT}/h', ROOT: root }), path.join(root, 'h'), `${platform}: \${VAR}`);
+    assert.equal(hermesHome(platform, { HERMES_HOME: '$UNSET_X/h' }), path.resolve('/work', '$UNSET_X/h'), `${platform}: unknown as written`);
+    // Blank is unset (Hermes strips the value): the platform default applies, and it is not a usage error.
+    for (const blank of ['', '   ']) {
+      assert.equal(hermesHome(platform, { HERMES_HOME: blank }), hermesHome(platform, {}), `${platform}: blank ${JSON.stringify(blank)}`);
+    }
+    // HERMES_DATA_DIR_SUFFIX is appended literally to the default, never to HERMES_HOME, and not under --home.
+    assert.equal(hermesHome(platform, { HERMES_HOME: '/h', HERMES_DATA_DIR_SUFFIX: '-x' }), path.resolve('/h'));
+    assert.equal(hermesHome(platform, { HERMES_DATA_DIR_SUFFIX: '-x' }, { home: '/scratch' }), path.resolve('/scratch/.hermes'));
+  }
+  assert.equal(hermesHome('win32', { HERMES_HOME: '%ROOT%\\h', ROOT: path.resolve('/data') }), path.resolve('/data/h'), 'win32: %VAR%');
+  assert.equal(hermesHome('win32', { HERMES_HOME: '%root%\\h', ROOT: path.resolve('/data') }), path.resolve('/data/h'), 'win32: case-insensitive');
+  assert.equal(hermesHome('win32', { HERMES_HOME: '~\\h' }), path.join(osHome, 'h'), 'win32: ~\\');
+  assert.equal(hermesHome('linux', { HERMES_HOME: '%ROOT%/h', ROOT: '/data' }), path.resolve('/work', '%ROOT%/h'), 'linux: %VAR% as written');
+  assert.equal(hermesHome('linux', { HERMES_DATA_DIR_SUFFIX: '-channel-build-canary' }), path.join(osHome, '.hermes-channel-build-canary'));
+  assert.equal(hermesHome('win32', { LOCALAPPDATA: path.resolve('/local'), HERMES_DATA_DIR_SUFFIX: '-t' }), path.resolve('/local/hermes-t'));
+  // Other harness variables keep the strict rule: blank is a usage error.
+  assert.throws(() => hermesHome('linux', { CODEX_HOME: ' ' }), /CODEX_HOME is empty/);
+});
+
+test('the --hermes-home help names the platform default', () => {
+  const helpFor = (platform) => {
+    let text = '';
+    run(['--help'], { platform, stdout: (chunk) => { text += chunk; }, stderr: () => {} });
+    return text.split('\n').find((line) => line.includes('--hermes-home'));
+  };
+  assert.match(helpFor('win32'), /default: %LOCALAPPDATA%\\hermes, or HERMES_HOME/);
+  assert.match(helpFor('linux'), /default: ~\/\.hermes, or HERMES_HOME/);
+  assert.match(helpFor('darwin'), /default: ~\/\.hermes, or HERMES_HOME/);
 });

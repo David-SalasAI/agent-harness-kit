@@ -86,7 +86,10 @@ function planAgents(ctx, actions) {
       const file = path.join(agentsDir, role.name + adapter.agentExtension);
       const action = {
         kind: 'agent', harnesses: [adapter.id], adapter, role: role.name, path: file, content,
-        detail: unit.detail ?? `${role.name}: tier ${tier}, model ${model ?? 'left to the harness'}, effort ${effort ?? 'not set'}`,
+        detail: [
+          unit.detail ?? `${role.name}: tier ${tier}, model ${model ?? 'left to the harness'}, effort ${effort ?? 'not set'}`,
+          adapter.experimental,
+        ].filter(Boolean).join('; '),
       };
       current.add(role.name);
       const state = agentFileState(adapter, file, role.name);
@@ -132,7 +135,8 @@ function skillFolders(ctx) {
 }
 
 function planSkills(ctx, actions) {
-  // Harnesses can share a skills folder; plan each folder once, and uninstall it only when all its readers are selected.
+  // Harnesses can share a skills folder; plan each folder once, and uninstall it only when every reader is selected or
+  // was skipped as not installed (its home is absent): only an installed, unselected reader keeps the folder.
   const selected = new Set(ctx.adapters.map((adapter) => adapter.id));
   const notInstalled = new Set(ctx.notInstalled ?? []);
   const skills = ctx.uninstall ? [] : listSkills(ctx.sourceSkillsDir);
@@ -142,8 +146,7 @@ function planSkills(ctx, actions) {
   for (const { dir, installers, readers } of skillFolders(ctx)) {
     const harnesses = installers.filter((id) => selected.has(id));
     if (harnesses.length === 0) continue;
-    const unselected = readers.filter((id) => !selected.has(id))
-      .map((id) => (notInstalled.has(id) ? `${id} (not installed; name it with --harness to include it)` : id));
+    const unselected = readers.filter((id) => !selected.has(id) && !notInstalled.has(id));
     for (const name of skills) {
       const source = path.join(ctx.sourceSkillsDir, name);
       const target = path.join(dir, name);
@@ -168,7 +171,7 @@ function planSkills(ctx, actions) {
       const action = { kind: 'skill', harnesses, name, path: target };
       if (state === 'our-modified-copy' && !ctx.force) actions.push({ ...action, op: 'skip', detail: MODIFIED });
       else if (ctx.uninstall && unselected.length > 0) {
-        actions.push({ ...action, op: 'skip', detail: `kept: this folder also serves ${unselected.join(', ')}, which is not selected` });
+        actions.push({ ...action, op: 'skip', detail: `kept: this folder also serves ${unselected.join(', ')}, which ${unselected.length > 1 ? 'are' : 'is'} not selected` });
       } else {
         const why = ctx.uninstall ? 'installed by this kit' : 'installed by this kit; the skill no longer exists';
         actions.push({ ...action, op: 'remove', detail: [why, forced(state)].filter(Boolean).join('; ') });

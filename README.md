@@ -52,7 +52,7 @@ Once published, the same commands run as `npx agent-routing-kit plan`.
 
 | Option | Effect |
 |---|---|
-| `--harness claude,codex,copilot,antigravity,hermes` | The harnesses to act on. Default at user scope: those whose home folder exists (`~/.claude`, `~/.codex`, `~/.copilot`, `~/.gemini`, Hermes' home, or the folder their `--<id>-home` flag or environment variable names); the others are reported as "skipped: not installed". Naming a harness installs it even when its folder is absent. Default at project scope: all except Hermes Agent, which supports user scope only |
+| `--harness claude,codex,copilot,antigravity,hermes` | The harnesses to act on. Default at user scope: those whose home folder exists (`~/.claude`, `~/.codex`, `~/.copilot`, `~/.gemini/antigravity` or `~/.gemini/config`, Hermes' home, or the folder their `--<id>-home` flag or environment variable names); the others are reported as "skipped: not installed". Naming a harness installs it even when its folder is absent. Default at project scope: all except Hermes Agent, which supports user scope only (naming it there is an error) |
 | `--scope user` or `--scope project` | Install for you (default), or into a repository so the roles travel with it (`--project <dir>`, default: the current folder) |
 | `--skills auto`, `link` or `copy` | Link skills where that is sound (a junction on Windows, a symbolic link elsewhere), otherwise copy. `auto` links only from a stable source: a source inside `node_modules`, a package cache or the temporary folder is copied |
 | `--force` | Also replace or remove skill copies you edited since they were installed. It acts only on the kit's own copy folders, including anything you added inside them; never on other files or folders |

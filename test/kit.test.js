@@ -525,7 +525,7 @@ test('skills can be copied; copies are updated, converted and removed only when 
   // The shared folder is kept while a harness that uses it is not being uninstalled.
   const partial = cli(home, ['uninstall', '--apply', '--source', source, '--harness', 'codex']);
   assert.ok(fs.existsSync(copied));
-  assert.match(partial.ops('skip')[0].detail, /also serves copilot/);
+  assert.match(partial.ops('skip')[0].detail, /also serves copilot, antigravity, hermes, which are not selected$/);
   cli(home, ['uninstall', '--apply', '--source', source]);
   assert.deepEqual(fs.readdirSync(path.join(home, '.agents', 'skills')), ['my-copy']);
 });
@@ -633,7 +633,7 @@ test('a skills folder reached through a link is recognised as shared', (t) => {
   assert.deepEqual(skills[0].harnesses, ['claude', 'codex', 'copilot']);
 
   const partial = cli(home, ['uninstall', '--apply', '--source', source, '--harness', 'claude']);
-  assert.match(partial.ops('skip')[0].detail, /also serves codex, copilot/);
+  assert.match(partial.ops('skip')[0].detail, /also serves codex, copilot, antigravity, hermes, which are not selected$/);
   assert.ok(fs.existsSync(path.join(claudeSkills, 'sample-skill')));
   cli(home, ['uninstall', '--apply', '--source', source]);
   assert.deepEqual(fs.readdirSync(claudeSkills), []);
@@ -657,11 +657,13 @@ test('project scope writes into the repository, copies skills, and leaves the ho
 
   // Copilot also reads .claude/skills in a repository: uninstalling Claude Code alone keeps the skills there.
   const partial = cli(home, ['uninstall', '--apply', '--scope', 'project', '--project', project, '--harness', 'claude']);
-  assert.match(partial.ops('skip').find((action) => action.kind === 'skill').detail, /also serves copilot/);
+  assert.match(partial.ops('skip').find((action) => action.kind === 'skill').detail, /also serves copilot, which is not selected$/);
   assert.ok(fs.existsSync(path.join(project, '.claude', 'skills', 'routing-kit-placeholder', 'SKILL.md')));
   assert.deepEqual(fs.readdirSync(path.join(project, '.claude', 'agents')), []);
 
-  cli(home, ['uninstall', '--apply', '--scope', 'project', '--project', project]);
+  // Hermes is user scope only, so naming it at project scope would be a usage error.
+  const all = cli(home, ['uninstall', '--apply', '--scope', 'project', '--project', project, '--harness', 'claude,codex,copilot,antigravity']);
+  assert.equal(all.code, 0, all.err);
   assert.deepEqual(fs.readdirSync(path.join(project, '.github', 'agents')), []);
   assert.deepEqual(fs.readdirSync(path.join(project, '.claude', 'skills')), []);
 });
@@ -681,9 +683,12 @@ test('at user scope a harness without a home folder is skipped unless named with
   assert.ok(fs.existsSync(path.join(home, '.codex', 'agents', 'runner.toml')));
   assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'routing-kit-placeholder')));
   assert.ok(!fs.existsSync(path.join(home, '.claude')) && !fs.existsSync(path.join(home, '.copilot')));
-  // Copilot shares the skills folder; while it is not installed, uninstall keeps the folder and says why.
-  const kept = cli(home, ['uninstall', '--apply', '--no-default-harness']);
-  assert.match(kept.actions.find((action) => action.kind === 'skill').detail, /also serves copilot \(not installed; name it with --harness/);
+  // Copilot, Antigravity and Hermes also read the shared skills folder, but none is installed: a plain uninstall
+  // removes the skills there instead of keeping them for harnesses that are absent.
+  const plain = cli(home, ['uninstall', '--apply', '--no-default-harness']);
+  assert.equal(plain.code, 0, plain.err);
+  assert.deepEqual(plain.actions.filter((action) => action.kind === 'skill').map((action) => action.op), ['remove']);
+  assert.deepEqual(fs.readdirSync(path.join(home, '.agents', 'skills')), []);
 
   const named = cli(home, ['apply', '--harness', 'copilot']);
   assert.deepEqual(named.ops('skip'), []);
