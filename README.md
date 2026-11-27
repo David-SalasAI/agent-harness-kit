@@ -2,7 +2,7 @@
 
 One set of agent roles, routed to the best-value model and effort in each AI coding harness.
 
-> **Status: pre-release (v0.1 in development).** The generator, the command line and adapters for five harnesses (Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent) are built and tested on Windows, macOS and Linux; the design is recorded in [docs/DESIGN.md](docs/DESIGN.md). The package is not published yet and the delegation skills are still to come, so run it from a clone.
+> **Status: pre-release (v0.1 in development).** The generator, the command line and adapters for five harnesses (Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent) are built and tested on Windows, macOS and Linux; the design is recorded in [docs/DESIGN.md](docs/DESIGN.md). The three delegation skills are included. The package is not published yet, so run it from a clone.
 
 ## The problem
 
@@ -84,6 +84,18 @@ Precedence: built-in defaults, then the override file, then `--set`. Whatever is
 Every generated file carries a marker naming its own role. The kit regenerates and removes only files with that marker; a hand-written agent, a copy you saved under another name, and a skills folder it did not install are reported and left alone.
 
 Agent files are regenerated: edit the role source or the overrides, not the generated file. Skill copies are different: each records the SHA-256 of every file it installed, and a copy that no longer matches (a file added, changed or removed) is reported as "modified since installed; left alone" and is neither updated nor removed until you pass `--force`. Line endings do not count as an edit: a text file Git converted to CRLF still matches. A copy is replaced through a staging folder beside the skills folder (`.agent-routing-kit-staging`): if the replacement fails, for example because a file in the old copy is open, the old copy stays in place, and the kit's own leftovers in the staging folder are removed by the next run (anything else there, and an edited replaced copy, is kept and reported). The kit needs write access to the folder that holds the skills folder, where it keeps the staging folder, and it lets only one apply or uninstall use that folder at a time, through a lock file there. The kit never deletes a lock it does not hold: while one is there, apply and uninstall stop before changing anything and say where the lock is, which process and machine took it and when, and, on the same machine, whether that process is still running. A plan lists the lock with the same details. If a run ended abruptly and left its lock, delete the file and run again. On a shared or network folder the lock is best effort. See [the safety rules](docs/DESIGN.md#7-safety-rules-invariants) and [linking and copying](docs/DESIGN.md#8-skills-link-or-copy).
+
+## Skills
+
+The kit installs three portable skills, each a folder under [skills/](skills/) with a `SKILL.md`:
+
+| Skill | For |
+|---|---|
+| `agent-delegation` | Choosing the role, tier, model and effort for each subtask: precedence, the role table, design-first work, writing briefs, reviews, context-budget checkpoints, and harness and billing notes |
+| `engineering-handoffs` | Handing code work to an agent: pass/fail gates, negative gates and mutation checks, slow checks, review before merge, and shared-machine hygiene |
+| `research-and-documents` | Splitting research and writing, writing a research brief, using results critically, and checking documents and presentations |
+
+Each harness reads them from its own place: Claude Code from `~/.claude/skills`; Codex, GitHub Copilot and Hermes Agent from the shared `~/.agents/skills` (Hermes through `skills.external_dirs`); Antigravity from copies inside the kit's plugin. At project scope the folders are `.claude/skills`, `.agents/skills` and the plugin's `skills/` (see [the locations table](docs/DESIGN.md#6-scope-and-locations)). Add or replace skills with `--source`.
 
 ## Harness support
 

@@ -19,6 +19,7 @@ import { loadRoles } from '../src/roles.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROLES = ['architect', 'implementer', 'researcher', 'reviewer', 'runner'];
+const SKILLS = ['agent-delegation', 'engineering-handoffs', 'research-and-documents'];
 
 function removeScratch(root) {
   if (!fs.existsSync(root)) return;
@@ -99,7 +100,7 @@ test('Antigravity: one kit-owned plugin with plugin.json, five agents and copied
 
   // Skills are real copies, each with the kit's marker and manifest of its files.
   const skills = fs.readdirSync(path.join(plugin, 'skills'));
-  assert.deepEqual(skills, ['routing-kit-placeholder']);
+  assert.deepEqual(skills, SKILLS);
   for (const skill of skills) {
     const dir = path.join(plugin, 'skills', skill);
     assert.ok(fs.lstatSync(dir).isDirectory() && !fs.lstatSync(dir).isSymbolicLink(), skill);
@@ -139,7 +140,7 @@ test('Antigravity: a second apply changes nothing, and uninstall removes the who
   const again = cli(home, ['apply', '--harness', 'antigravity']);
   assert.equal(again.code, 0, again.err);
   assert.deepEqual(again.actions.filter((action) => action.op !== 'ok'), []);
-  assert.equal(again.ops('ok').length, 1 + ROLES.length + 1, 'plugin.json, five agents, one skill');
+  assert.equal(again.ops('ok').length, 1 + ROLES.length + SKILLS.length, 'plugin.json, five agents, three skills');
   assert.deepEqual(snapshot(pluginDir(home)), before);
   const removed = cli(home, ['uninstall', '--apply', '--harness', 'antigravity']);
   assert.equal(removed.code, 0, removed.err);
@@ -210,7 +211,7 @@ test('Antigravity: skills are copied, never linked, whatever --skills asks for',
     assert.equal(result.code, 0, result.err);
     assert.ok(!tree(home).some((item) => item.endsWith('(link)')), `--skills ${skills}: no link anywhere`);
     assert.deepEqual(result.ops('link'), []);
-    const dir = path.join(pluginDir(home), 'skills', 'routing-kit-placeholder');
+    const dir = path.join(pluginDir(home), 'skills', 'agent-delegation');
     assert.ok(fs.lstatSync(dir).isDirectory() && !fs.lstatSync(dir).isSymbolicLink());
     assert.ok(fs.existsSync(path.join(dir, '.agent-routing-kit.json')));
     cli(home, ['uninstall', '--apply', '--harness', 'antigravity']);
@@ -218,8 +219,8 @@ test('Antigravity: skills are copied, never linked, whatever --skills asks for',
   // With another harness on the shared folder, that folder is linked while Antigravity's plugin still gets a copy.
   const both = cli(home, ['apply', '--harness', 'antigravity,codex'], { skills: 'link' });
   assert.equal(both.code, 0, both.err);
-  assert.deepEqual(both.ops('link').map((action) => action.harnesses), [['codex']]);
-  assert.deepEqual(both.ops('copy').map((action) => action.harnesses), [['antigravity']]);
+  assert.deepEqual(both.ops('link').map((action) => action.harnesses), SKILLS.map(() => ['codex']));
+  assert.deepEqual(both.ops('copy').map((action) => action.harnesses), SKILLS.map(() => ['antigravity']));
   assert.match(both.ops('copy')[0].detail, /Antigravity does not load linked skills/);
   assert.ok(!tree(pluginDir(home)).some((item) => item.endsWith('(link)')));
   cli(home, ['uninstall', '--apply', '--harness', 'antigravity,codex']);
@@ -283,7 +284,7 @@ function installedPlugin(t) {
 
 function staleEverything({ agents, skills }) {
   for (const role of ROLES) fs.appendFileSync(path.join(agents, `${role}.md`), 'my edit\n');
-  fs.rmSync(path.join(skills, 'routing-kit-placeholder'), { recursive: true });
+  for (const skill of SKILLS) fs.rmSync(path.join(skills, skill), { recursive: true });
 }
 
 /**
@@ -316,7 +317,7 @@ test('executor: a foreign plugin.json that appears after the plan stops every ch
   let before = snapshot(agents);
   fs.writeFileSync(manifest, THEIRS);
   let results = executePlan(run1.actions, run1.ctx);
-  assert.equal(results.length, ROLES.length + 1);
+  assert.equal(results.length, ROLES.length + SKILLS.length);
   for (const result of results) assert.match(result.error, /changed since it was planned.*another plugin/, result.action.path);
   assert.equal(fs.readFileSync(manifest, 'utf8'), THEIRS);
   assert.deepEqual(snapshot(agents), before);
@@ -343,7 +344,7 @@ test('executor: a foreign plugin.json that appears after the plan stops every ch
   before = snapshot(plugin);
   fs.writeFileSync(manifest, THEIRS);
   results = executePlan(run1.actions, run1.ctx);
-  assert.equal(results.length, ROLES.length + 2, 'five agents, one skill, the manifest');
+  assert.equal(results.length, ROLES.length + SKILLS.length + 1, 'five agents, three skills, the manifest');
   for (const result of results) assert.ok(result.error, result.action.path);
   assert.deepEqual(snapshot(plugin), { ...before, 'plugin.json': THEIRS });
 });
@@ -388,7 +389,7 @@ test('executor: when agents/ or skills/ becomes a link after the plan, no agent 
     renameFolder(dir, moved);
     fs.symlinkSync(elsewhere, dir, 'junction');
     const results = executePlan(run1.actions, run1.ctx);
-    assert.equal(results.length, ROLES.length + 1, path.basename(dir));
+    assert.equal(results.length, ROLES.length + SKILLS.length, path.basename(dir));
     for (const result of results) assert.match(result.error, /not a plain folder/, `${path.basename(dir)}: ${result.action.path}`);
     assert.deepEqual(fs.readdirSync(elsewhere), [], `${path.basename(dir)}: nothing written through the link`);
     assert.ok(!fs.existsSync(path.join(root, STAGING_DIR_NAME)), `${path.basename(dir)}: no staging folder beside the link's target`);
@@ -410,7 +411,7 @@ test('executor: when the manifest cannot be written, no agent or skill is instal
   mock.mock.restore();
   assert.match(results.find((result) => result.action.kind === 'plugin').error, /EACCES/);
   const others = results.filter((result) => result.action.kind !== 'plugin');
-  assert.equal(others.length, ROLES.length + 1);
+  assert.equal(others.length, ROLES.length + SKILLS.length);
   for (const result of others) assert.equal(result.error, 'the plugin\'s manifest could not be written; nothing else was installed into it');
   const plugin = pluginDir(home);
   assert.deepEqual(fs.existsSync(plugin) ? tree(plugin) : [], [], 'no agent or skill landed in the plugin');
@@ -508,7 +509,7 @@ test('Hermes: one kit-owned file with skills and one route per role, and no othe
   assert.deepEqual(Object.keys(after).filter((name) => !(name in before)), ['routing.agent-routing-kit.yaml']);
   for (const [name, text] of Object.entries(before)) assert.equal(after[name], text, `${name} must not change`);
   assert.deepEqual(fs.readdirSync(path.join(hermesHome, 'skills')), ['.bundled_manifest'], 'nothing written into the curated skills folder');
-  assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'routing-kit-placeholder')), 'skills go to the shared folder');
+  assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'agent-delegation')), 'skills go to the shared folder');
 
   const text = after['routing.agent-routing-kit.yaml'];
   assert.match(text.split('\n')[0], /^# GENERATED by agent-routing-kit /);
@@ -600,10 +601,10 @@ test('project scope: Antigravity writes its plugin under .agents/plugins, Hermes
   const plugin = path.join(project, '.agents', 'plugins', 'agent-routing-kit');
   assert.equal(JSON.parse(fs.readFileSync(path.join(plugin, 'plugin.json'), 'utf8')).generatedBy, 'agent-routing-kit');
   assert.deepEqual(fs.readdirSync(path.join(plugin, 'agents')).sort(), ROLES.map((role) => `${role}.md`));
-  assert.ok(fs.existsSync(path.join(plugin, 'skills', 'routing-kit-placeholder', '.agent-routing-kit.json')));
+  assert.ok(fs.existsSync(path.join(plugin, 'skills', 'agent-delegation', '.agent-routing-kit.json')));
   assert.ok(!fs.existsSync(path.join(project, '.agents', 'agents')));
   // The shared project skills folder is still installed, for Codex and Copilot.
-  assert.ok(fs.existsSync(path.join(project, '.agents', 'skills', 'routing-kit-placeholder')));
+  assert.ok(fs.existsSync(path.join(project, '.agents', 'skills', 'agent-delegation')));
   const hermesSkip = result.actions.find((action) => action.name === 'hermes');
   assert.equal(hermesSkip.op, 'skip');
   assert.match(hermesSkip.detail, /user scope only/);
@@ -634,7 +635,7 @@ test('absent homes are skipped by default; a shared skills folder is kept only f
   const result = cli(home, ['apply']);
   assert.deepEqual(result.ops('skip').map((action) => action.name).sort(), ['antigravity', 'claude', 'copilot', 'hermes']);
   assert.ok(!fs.existsSync(path.join(home, '.gemini')) && !fs.existsSync(path.join(home, '.hermes')));
-  const skills = path.join(home, '.agents', 'skills', 'routing-kit-placeholder');
+  const skills = path.join(home, '.agents', 'skills', 'agent-delegation');
   // Named explicitly, codex alone does not remove the folder its unselected readers also use.
   const kept = cli(home, ['uninstall', '--apply', '--harness', 'codex']);
   assert.match(kept.actions.find((action) => action.kind === 'skill').detail, /also serves copilot, hermes, which are not selected$/);
@@ -642,13 +643,13 @@ test('absent homes are skipped by default; a shared skills folder is kept only f
   // A plain uninstall: Antigravity, Hermes, Claude Code and Copilot are skipped as not installed and no longer keep it.
   const plain = cli(home, ['uninstall', '--apply']);
   assert.equal(plain.code, 0, plain.err);
-  assert.deepEqual(plain.actions.filter((action) => action.kind === 'skill').map((action) => action.op), ['remove']);
+  assert.deepEqual(plain.actions.filter((action) => action.kind === 'skill').map((action) => action.op), SKILLS.map(() => 'remove'));
   assert.ok(!fs.existsSync(skills));
 });
 
 test('a plain uninstall keeps a shared skills folder for an installed reader it was told to leave out', (t) => {
   const { home } = sandbox(t, ['.codex', '.hermes']);
-  const skills = path.join(home, '.agents', 'skills', 'routing-kit-placeholder');
+  const skills = path.join(home, '.agents', 'skills', 'agent-delegation');
   assert.equal(cli(home, ['apply', '--harness', 'codex']).code, 0);
   // Hermes is installed (its home exists) but not selected: it keeps the folder, in the singular.
   const kept = cli(home, ['uninstall', '--apply', '--harness', 'codex,copilot,antigravity,claude']);
