@@ -6,7 +6,8 @@ import path from 'node:path';
 import { assertPlainSourceEntry, hashFile, walk } from './files.js';
 import { KIT, SKILL_MARKER_FILE } from './format.js';
 import {
-  STAGING_LOCK_NAME, agentFileState, inspect, lockHolder, removeItem, samePath, skillState, stagingDirFor, stagingItemState,
+  PLUGIN_MANIFEST, STAGING_LOCK_NAME, agentFileState, inspect, lockHolder, pluginBlock, pluginManifestState, removeItem, samePath, skillState,
+  stagingDirFor, stagingItemState,
 } from './ownership.js';
 import { CHANGE_OPS } from './plan.js';
 
@@ -98,6 +99,21 @@ function unlockStaging(lock) {
 }
 
 /**
+ * The staging folder a change must hold locked, or null. Every change inside a plugin (its manifest and agents as well
+ * as its skills) locks the staging folder of the plugin's skills, so two runs cannot change one plugin at once; a
+ * plugin the kit must now leave alone is not locked, and its changes fail on their own.
+ */
+function stagingDirToLock(action) {
+  if (action.inPlugin) {
+    const { adapter, location } = action.inPlugin;
+    return pluginBlock(adapter, location) ? null : stagingDirFor(location.skillsDir);
+  }
+  if (action.kind === 'skill') return stagingDirFor(path.dirname(action.path));
+  if (action.kind === 'staging') return path.dirname(action.path);
+  return null;
+}
+
+/**
  * Locks every staging folder the changes use, so two runs at once cannot remove each other's staged items. A folder
  * that cannot be a staging folder (not a plain folder, no write access) is not locked: each change there fails on its
  * own and says why.
@@ -105,8 +121,7 @@ function unlockStaging(lock) {
 function lockStagingFolders(changes) {
   const dirs = [];
   for (const action of changes) {
-    const dir = action.kind === 'skill' ? stagingDirFor(path.dirname(action.path))
-      : action.kind === 'staging' ? path.dirname(action.path) : null;
+    const dir = stagingDirToLock(action);
     if (dir && !dirs.some((seen) => samePath(seen, dir))) dirs.push(dir);
   }
   const locks = [];
@@ -284,7 +299,48 @@ function removeStaged(action, ctx) {
   return 'removed';
 }
 
+/** Writes or removes a plugin's manifest, never one that is not the kit's; a new one is created only if none is there. */
+function executeManifest(action) {
+  if (action.foldersOnly) return 'removed'; // tidyPlugin removes the folders that are empty
+  const state = pluginManifestState(action.adapter, action.path);
+  if (action.op === 'remove') {
+    if (state === 'ours') fs.rmSync(action.path);
+    else if (state !== 'absent') throw new Error(NOT_OURS);
+    return 'removed';
+  }
+  if (state !== 'ours' && state !== 'absent') throw new Error(NOT_OURS);
+  fs.mkdirSync(path.dirname(action.path), { recursive: true });
+  try {
+    fs.writeFileSync(action.path, action.content, { flag: state === 'absent' ? 'wx' : 'w' });
+  } catch (error) {
+    if (error.code === 'EEXIST') throw new Error(NOT_OURS);
+    throw error;
+  }
+  return 'wrote';
+}
+
+/**
+ * After the manifest of a plugin was removed, and the staging folders were released, removes the plugin's folders that
+ * are now empty, innermost first. A folder that still holds anything (a file the kit did not generate) is kept.
+ */
+function tidyPlugin(result) {
+  const dirs = result.action.tidy;
+  for (const dir of dirs) {
+    const stat = inspect(dir);
+    if (!stat?.isDirectory() || stat.isSymbolicLink()) continue;
+    try { fs.rmdirSync(dir); } catch { /* not empty: left alone */ }
+  }
+  if (inspect(dirs.at(-1)) !== null) result.done = 'removed (the plugin folder is kept: it holds items this kit did not generate)';
+}
+
 function executeOne(action, ctx) {
+  if (action.inPlugin) {
+    // The whole plugin is checked again: it may have become another plugin, or a link, since it was planned. The
+    // manifest's own state is checked as it is written or removed.
+    const why = pluginBlock(action.inPlugin.adapter, action.inPlugin.location, { manifest: action.kind !== 'plugin' });
+    if (why) throw new Error(`the kit's plugin changed since it was planned and is no longer this kit's: ${why}`);
+  }
+  if (action.kind === 'plugin') return executeManifest(action);
   if (action.kind === 'agent') {
     const state = agentFileState(action.adapter, action.path, action.role);
     if (action.op === 'remove') {
@@ -301,23 +357,55 @@ function executeOne(action, ctx) {
   return executeSkill(action, ctx);
 }
 
+const isManifestWrite = (action) => action.kind === 'plugin' && action.op === 'write';
+
 /**
- * Runs every change in the plan. Returns one result per change; a failure never stops the remaining changes.
+ * Why a change inside a plugin must not run, given the results so far, or null. Nothing is installed into a plugin
+ * whose manifest could not be written; on uninstall the manifest is kept while anything else of the kit's in the
+ * plugin could not be removed, so the folder stays recognised as the kit's.
+ */
+function pluginGate(action, done) {
+  if (!action.inPlugin) return null;
+  const same = done.filter((result) => result.action.inPlugin && samePath(result.action.inPlugin.location.pluginDir, action.inPlugin.location.pluginDir));
+  if (same.some((result) => isManifestWrite(result.action) && result.error)) {
+    return 'the plugin\'s manifest could not be written; nothing else was installed into it';
+  }
+  if (action.kind === 'plugin' && action.op === 'remove' && !action.foldersOnly) {
+    const failed = same.filter((result) => result.error);
+    if (failed.length > 0) {
+      return `kept: removing ${failed.length} other item${failed.length === 1 ? '' : 's'} of this plugin failed in this run `
+        + `(${failed.map((result) => path.basename(result.action.path)).join(', ')}), and ${PLUGIN_MANIFEST} keeps the folder `
+        + 'recognised as this kit\'s plugin. Resolve those failures and run uninstall again';
+    }
+  }
+  return null;
+}
+
+/**
+ * Runs every change in the plan. Returns one result per change, in plan order; a failure never stops the remaining
+ * changes, except inside a plugin (pluginGate). On install a plugin's manifest is written before anything else in it.
  * The staging folders the changes use are locked for the whole run: when another run's lock is in one, this throws
  * before changing anything.
  */
 export function executePlan(actions, ctx) {
   const changes = actions.filter((action) => CHANGE_OPS.includes(action.op));
+  const order = [...changes.filter(isManifestWrite), ...changes.filter((action) => !isManifestWrite(action))];
   const locks = lockStagingFolders(changes);
+  const done = [];
   try {
-    return changes.map((action) => {
+    for (const action of order) {
       try {
-        return { action, done: executeOne(action, ctx) };
+        const gate = pluginGate(action, done);
+        if (gate) throw new Error(gate);
+        done.push({ action, done: executeOne(action, ctx) });
       } catch (error) {
-        return { action, error: error.message };
+        done.push({ action, error: error.message });
       }
-    });
+    }
   } finally {
     for (const lock of locks) unlockStaging(lock);
   }
+  const results = changes.map((action) => done.find((result) => result.action === action));
+  for (const result of results) if (result.action.tidy && result.done) tidyPlugin(result);
+  return results;
 }

@@ -11,6 +11,14 @@
     "copilot": {
       "models": { "light": null, "mid": null, "top": null, "session": null },
       "efforts": { "low": null, "medium": null, "high": null }
+    },
+    "antigravity": {
+      "models": { "light": "flash", "mid": "flash", "top": "pro", "session": "inherit" },
+      "efforts": { "low": null, "medium": null, "high": null }
+    },
+    "hermes": {
+      "models": { "light": "google/gemini-3.8-flash", "mid": "anthropic/claude-sonnet-5.5", "top": "anthropic/claude-fable-5.2", "session": null },
+      "efforts": { "low": "low", "medium": "medium", "high": "high" }
     }
   }
 }

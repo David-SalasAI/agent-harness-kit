@@ -14,7 +14,7 @@ import { loadDefaults, mergeSettings } from './tiers.js';
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-const HELP = `agent-routing-kit - one set of agent roles, routed to the best-value model and effort in each AI coding harness
+const help = (platform) => `agent-routing-kit - one set of agent roles, routed to the best-value model and effort in each AI coding harness
 
 Usage
   agent-routing-kit plan       [options]   show what apply would change; changes nothing
@@ -34,7 +34,7 @@ Options
                             --set harnesses.claude.models.top=opus  --set roles.implementer.tier=top
   --source <dir>            a folder with your own roles/ and skills/ instead of the built-in ones
   --home <dir>              use this folder instead of your home folder (also AGENT_ROUTING_KIT_HOME)
-${allAdapters.map((a) => `  --${a.id}-home <dir>`.padEnd(28) + `${a.title} home (default: ~/${a.homeDirName}${a.homeEnv ? `, or ${a.homeEnv}` : ''})`).join('\n')}
+${allAdapters.map((a) => `  --${a.id}-home <dir>`.padEnd(28) + `${a.title} home (default: ${a.defaultHomeHint?.(platform) ?? `~/${a.homeDirName}`}${a.homeEnv ? `, or ${a.homeEnv}` : ''})`).join('\n')}
   --agents-skills-dir <dir> the skills folder shared by several harnesses (default: ~/.agents/skills)
   --json                    print the result as JSON
   --help, --version
@@ -80,11 +80,26 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
   const sourceRoot = source !== undefined ? path.resolve(cwd, source) : PACKAGE_ROOT;
 
   // At user scope without --harness, a harness whose home folder does not exist is taken as not installed and skipped.
+  // A harness with installMarkers also needs one of those folders inside a home that no override named.
+  const installed = (adapter) => {
+    const home = paths.homes[adapter.id];
+    if (!isDirectory(home)) return false;
+    if (!adapter.installMarkers || paths.namedHomes.has(adapter.id)) return true;
+    return adapter.installMarkers.some((dir) => isDirectory(path.join(home, dir)));
+  };
   const notInstalled = scope === 'user' && wanted.length === 0
-    ? allAdapters.filter((adapter) => !isDirectory(paths.homes[adapter.id])).map((adapter) => adapter.id)
+    ? allAdapters.filter((adapter) => !installed(adapter)).map((adapter) => adapter.id)
     : [];
+  // A user-scope-only harness named for project scope is a usage error; one only implied by the default is skipped.
+  const userOnly = scope === 'project' ? allAdapters.filter((adapter) => adapter.userScopeOnly) : [];
+  const namedUserOnly = userOnly.filter((adapter) => wanted.includes(adapter.id));
+  if (namedUserOnly.length) {
+    throw new UsageError(`--harness ${namedUserOnly.map((adapter) => adapter.id).join(', ')}: ${namedUserOnly.map((adapter) => adapter.title).join(', ')}`
+      + ' supports user scope only (one configuration in its home, no project-level file) and cannot be used with --scope project;'
+      + ' leave it out of --harness, or use --scope user');
+  }
   const adapters = (wanted.length ? allAdapters.filter((adapter) => wanted.includes(adapter.id)) : allAdapters)
-    .filter((adapter) => !notInstalled.includes(adapter.id));
+    .filter((adapter) => !notInstalled.includes(adapter.id) && !userOnly.includes(adapter));
 
   let skillsMode = requested;
   let copyReason;
@@ -125,7 +140,10 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
   const skipped = notInstalled.map((id) => ({
     op: 'skip', kind: 'harness', harnesses: [id], name: id, path: paths.homes[id],
     detail: 'skipped: not installed (name it with --harness to install anyway)',
-  }));
+  })).concat(userOnly.filter(() => wanted.length === 0).map((adapter) => ({
+    op: 'skip', kind: 'harness', harnesses: [adapter.id], name: adapter.id, path: paths.homes[adapter.id],
+    detail: 'skipped: this harness supports user scope only',
+  })));
   return { ctx, paths, scope, sourceRoot, warnings, configFound: config !== null, actions: [...skipped, ...buildPlan(ctx)] };
 }
 
@@ -141,7 +159,7 @@ function render(run, results, applied, command) {
   for (const action of run.actions) {
     const titles = action.harnesses.map((id) => allAdapters.find((adapter) => adapter.id === id).title).join(', ');
     const next = {
-      agent: `${titles} agents`, skill: `Skills for ${titles}`, staging: `Left over from an interrupted run (skills for ${titles})`, harness: 'Harnesses',
+      agent: `${titles} agents`, plugin: `${titles} plugin`, skill: `Skills for ${titles}`, staging: `Left over from an interrupted run (skills for ${titles})`, harness: 'Harnesses',
     }[action.kind];
     if (next !== heading) lines.push('', heading = next);
     const result = outcome.get(action);
@@ -170,7 +188,7 @@ export function run(argv, io = {}) {
       out(JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8')).version + '\n');
       return 0;
     }
-    if (values.help || positionals.length === 0) { out(HELP); return 0; }
+    if (values.help || positionals.length === 0) { out(help(io.platform ?? process.platform)); return 0; }
     const [command, ...extra] = positionals;
     if (!['plan', 'apply', 'uninstall'].includes(command) || extra.length) {
       throw new UsageError(`expected one command: plan, apply or uninstall (got "${positionals.join(' ')}")`);
