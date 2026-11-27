@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { adapters } from '../src/adapters/index.js';
 import { executePlan } from '../src/apply.js';
 import { prepare, run } from '../src/cli.js';
-import { walk } from '../src/files.js';
+import { hashFile, walk } from '../src/files.js';
 import { quoted } from '../src/format.js';
-import { removeLink } from '../src/ownership.js';
+import { agentFileState, removeLink, skillState, stagingDirFor, STAGING_DIR_NAME } from '../src/ownership.js';
 import { resolvePaths } from '../src/paths.js';
 import { isEphemeralSource } from '../src/plan.js';
 import { parseRole } from '../src/roles.js';
@@ -431,6 +431,8 @@ test('quoted values escape C1 controls and the Unicode line and paragraph separa
   const value = `a${String.fromCharCode(0x80)}b${String.fromCharCode(0x85)}c${String.fromCharCode(0x9f)}d${String.fromCharCode(0x2028)}e${String.fromCharCode(0x2029)}f\u00a0g`;
   assert.equal(quoted(value), '"a\\u0080b\\u0085c\\u009Fd\\u2028e\\u2029f\u00a0g"');
   assert.doesNotMatch(quoted(value), /[\u0080-\u009f\u2028\u2029]/);
+  const marks = `x${String.fromCharCode(0xfeff)}y${String.fromCharCode(0xfffe)}z${String.fromCharCode(0xffff)}`;
+  assert.equal(quoted(marks), '"x\\uFEFFy\\uFFFEz\\uFFFF"');
 });
 
 test('skills are linked, recognised, and removed without touching the source', (t) => {
@@ -535,7 +537,7 @@ test('a copied skill changed since it was installed is left alone unless --force
   const source = makeSource(root, ['runner']);
   const copy = path.join(home, '.claude', 'skills', 'sample-skill');
   const elsewhere = path.join(root, 'elsewhere');
-  fs.mkdirSync(elsewhere);
+  write(path.join(elsewhere, 'keep.md'), 'Keep.\n');
   const markerFile = path.join(copy, '.agent-routing-kit.json');
   const edits = {
     changed: () => write(path.join(copy, 'SKILL.md'), 'My edit.\n'),
@@ -565,7 +567,8 @@ test('a copied skill changed since it was installed is left alone unless --force
     assert.ok(!fs.existsSync(copy), `${kind}: --force removes the kit's modified copy`);
     assert.equal(read(foreign, 'SKILL.md'), 'Not the kit\'s.\n', `${kind}: --force leaves foreign folders alone`);
   }
-  assert.deepEqual(fs.readdirSync(elsewhere), [], 'removing a copy never followed the link inside it');
+  assert.deepEqual(fs.readdirSync(elsewhere), ['keep.md'], 'removing a copy never followed the link inside it');
+  assert.equal(read(elsewhere, 'keep.md'), 'Keep.\n');
 
   // apply --force replaces a modified copy with the source.
   cli(home, ['apply', '--source', source]);
@@ -713,6 +716,12 @@ test('only a stable source is linked: node_modules, package caches and the tempo
   assert.equal(temporary.ctx.skillsMode, 'copy');
   assert.match(temporary.ctx.copyReason, /temporary folder/);
   assert.ok(temporary.actions.some((action) => action.op === 'copy'));
+  // The built-in source counts as stable only where this checkout is: under the temporary folder (or in
+  // node_modules) it is rightly copied, so the assertion applies only when the checkout lives elsewhere.
+  if (isEphemeralSource(REPO)) {
+    t.diagnostic('this checkout is under the temporary folder or node_modules; the stable-source case is not checked');
+    return;
+  }
   const stable = planOnly(home, 'plan', { skills: 'auto' });
   assert.equal(stable.ctx.skillsMode, 'auto');
   assert.ok(stable.actions.some((action) => action.op === 'link'));
@@ -723,4 +732,394 @@ test('the built-in role and skill sources are valid', () => {
   assert.deepEqual(roles.map((role) => `${role.name}:${role.tier}:${role.effort}`), [
     'architect:top:high', 'implementer:mid:medium', 'researcher:mid:medium', 'reviewer:session:high', 'runner:light:low',
   ]);
+});
+
+/** Every file under a folder with its contents (links listed as such), to assert that an installation survived intact. */
+function snapshot(dir) {
+  return Object.fromEntries(walk(dir).filter((entry) => entry.type !== 'dir')
+    .map((entry) => [entry.path, entry.type === 'file' ? fs.readFileSync(path.join(dir, entry.path), 'utf8') : entry.type]));
+}
+
+function fsError(code) {
+  return Object.assign(new Error(`${code}: injected failure`), { code });
+}
+
+/** Installs the sample skill as a copy, then changes the source so the next apply replaces the copy. */
+function installedCopy(t) {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  assert.equal(cli(home, ['apply', '--source', source]).code, 0);
+  const copy = path.join(home, '.claude', 'skills', 'sample-skill');
+  const original = snapshot(copy);
+  assert.ok(original['.agent-routing-kit.json'], 'the copy carries its marker');
+  write(path.join(source, 'skills', 'sample-skill', 'SKILL.md'), 'Changed.\n');
+  const sourceSkills = path.join(source, 'skills');
+  const staging = path.join(home, '.claude', STAGING_DIR_NAME);
+  return { root, home, source, copy, original, sourceSkills, staging };
+}
+
+/** Each kind of change the executor makes to an installed copy: replace it, remove it, convert it to a link. */
+const SWAPS = [['apply', 'copy'], ['uninstall', 'copy'], ['apply', 'link']];
+
+function resultFor(results, file) {
+  return results.find((result) => result.action.path === file);
+}
+
+test('a failed rename aside leaves the original copy, its marker and every file in place, still recognised', (t) => {
+  const { home, source, copy, original, sourceSkills, staging } = installedCopy(t);
+  const rename = fs.renameSync;
+  for (const [command, skills] of SWAPS) {
+    const planned = planOnly(home, command, { source, skills });
+    assert.ok(planned.actions.some((action) => action.path === copy && ['copy', 'remove', 'link'].includes(action.op)), command);
+    const mock = t.mock.method(fs, 'renameSync', (from, to) => {
+      if (from === copy) throw fsError('EPERM');
+      return rename.call(fs, from, to);
+    });
+    const results = executePlan(planned.actions, planned.ctx);
+    mock.mock.restore();
+    assert.match(resultFor(results, copy).error, /EPERM/, `${command} ${skills}`);
+    assert.deepEqual(snapshot(copy), original, `${command} ${skills}`);
+    assert.equal(skillState(copy, sourceSkills), 'our-copy', `${command} ${skills}`);
+    assert.ok(!fs.existsSync(staging), `${command} ${skills}: nothing is left in the staging folder`);
+  }
+});
+
+test('a failure while moving the new item into place puts the original back', (t) => {
+  const { home, source, copy, original, sourceSkills, staging } = installedCopy(t);
+  const rename = fs.renameSync;
+  for (const [command, skills] of SWAPS.filter(([command]) => command === 'apply')) {
+    const planned = planOnly(home, command, { source, skills });
+    const moved = [];
+    const mock = t.mock.method(fs, 'renameSync', (from, to) => {
+      moved.push(from);
+      if (to === copy && /\.new-[0-9a-f]{12}$/.test(from)) throw fsError('EACCES');
+      return rename.call(fs, from, to);
+    });
+    const results = executePlan(planned.actions, planned.ctx);
+    mock.mock.restore();
+    assert.match(resultFor(results, copy).error, /EACCES/, skills);
+    assert.deepEqual(snapshot(copy), original, skills);
+    assert.equal(skillState(copy, sourceSkills), 'our-copy', skills);
+    assert.ok(!fs.existsSync(staging), `${skills}: the new item was discarded and the old one put back`);
+    // The new item was prepared in the staging folder beside the skills folder, never inside it.
+    assert.ok(moved.some((from) => path.dirname(from) === staging && /\.new-/.test(from)), skills);
+    assert.equal(path.dirname(staging), path.dirname(path.dirname(copy)));
+  }
+});
+
+test('an item that changes after it was moved aside is put back, not replaced or removed', (t) => {
+  const { home, source, copy, original, sourceSkills, staging } = installedCopy(t);
+  const rename = fs.renameSync;
+  const tampers = {
+    // A file added: the copy is now modified, which only --force may discard.
+    modified: { edit: (dir) => write(path.join(dir, 'mine.md'), 'Mine.\n'), error: /modified since it was planned/, state: 'our-modified-copy', forces: [false] },
+    // The marker names another tool: not the kit's at all, so --force does not apply either.
+    foreign: {
+      edit: (dir) => fs.writeFileSync(path.join(dir, '.agent-routing-kit.json'), JSON.stringify({ generatedBy: 'another-tool', skill: 'sample-skill', files: {} })),
+      error: /no longer this kit's/, state: 'foreign', forces: [false, true],
+    },
+  };
+  for (const [kind, tamper] of Object.entries(tampers)) {
+    for (const force of tamper.forces) {
+      for (const [command, skills] of SWAPS) {
+        const label = `${kind}, force ${force}: ${command} ${skills}`;
+        const planned = planOnly(home, command, { source, skills });
+        planned.ctx.force = force;
+        const before = fs.readFileSync(path.join(copy, '.agent-routing-kit.json'));
+        const mock = t.mock.method(fs, 'renameSync', (from, to) => {
+          rename.call(fs, from, to);
+          if (from === copy && /\.old-[0-9a-f]{12}$/.test(to)) tamper.edit(to);
+        });
+        const results = executePlan(planned.actions, planned.ctx);
+        mock.mock.restore();
+        assert.match(resultFor(results, copy).error, tamper.error, label);
+        assert.equal(skillState(copy, sourceSkills), tamper.state, label);
+        const now = snapshot(copy);
+        for (const [file, text] of Object.entries(original)) {
+          if (file !== '.agent-routing-kit.json') assert.equal(now[file], text, `${label}: ${file}`);
+        }
+        assert.ok(!fs.existsSync(staging), `${label}: nothing is left in the staging folder`);
+        // Undo the tamper for the next round.
+        fs.rmSync(path.join(copy, 'mine.md'), { force: true });
+        fs.writeFileSync(path.join(copy, '.agent-routing-kit.json'), before);
+        assert.equal(skillState(copy, sourceSkills), 'our-copy', label);
+      }
+    }
+  }
+});
+
+test('a failed removal of the replaced copy leaves a recognised backup that a later run removes', (t) => {
+  const { home, source, copy, staging } = installedCopy(t);
+  const rm = fs.rmSync;
+  // The removal fails part-way, after some of the backup's files may already be gone.
+  const mock = t.mock.method(fs, 'rmSync', (target, options) => {
+    if (/\.old-[0-9a-f]{12}[\\/]references$/.test(target)) throw fsError('EBUSY');
+    return rm.call(fs, target, options);
+  });
+  const applied = cli(home, ['apply', '--source', source]);
+  mock.mock.restore();
+  assert.equal(applied.code, 0, applied.err);
+  const action = applied.actions.find((candidate) => candidate.path === copy);
+  assert.match(action.done, /^copied \(the previous copy could not be removed \(EBUSY\) and is left at .+\.old-[0-9a-f]{12}; a later apply or uninstall removes it\)$/);
+  assert.equal(read(copy, 'SKILL.md'), 'Changed.\n', 'the new copy is in place');
+  const left = fs.readdirSync(staging);
+  assert.equal(left.length, 1);
+  assert.match(left[0], /^sample-skill\.old-[0-9a-f]{12}$/);
+  assert.ok(fs.existsSync(path.join(staging, left[0], '.agent-routing-kit.json')), 'the marker is removed last');
+
+  const planned = cli(home, ['plan', '--source', source]);
+  const leftover = planned.actions.find((candidate) => candidate.kind === 'staging');
+  assert.equal(leftover.op, 'remove');
+  assert.equal(leftover.path, path.join(staging, left[0]));
+  assert.equal(cli(home, ['apply', '--source', source]).code, 0);
+  assert.ok(!fs.existsSync(staging), 'the backup and the empty staging folder are gone');
+});
+
+test('leftovers in the staging folder: the kit\'s are removed, anything else is left alone and reported', (t) => {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  assert.equal(cli(home, ['apply', '--source', source]).code, 0);
+  const copy = path.join(home, '.claude', 'skills', 'sample-skill');
+  const staging = stagingDirFor(path.join(home, '.claude', 'skills'));
+  assert.equal(staging, path.join(home, '.claude', STAGING_DIR_NAME));
+  const id = 'a1b2c3d4e5f6';
+  const ours = {
+    [`sample-skill.new-${id}`]: () => write(path.join(staging, `sample-skill.new-${id}`, 'SKILL.md'), 'Partial.\n'),
+    [`sample-skill.old-${id}`]: () => fs.cpSync(copy, path.join(staging, `sample-skill.old-${id}`), { recursive: true }),
+    [`other-skill.old-${id}`]: () => fs.symlinkSync(path.join(root, 'elsewhere'), path.join(staging, `other-skill.old-${id}`), 'junction'),
+  };
+  const foreign = {
+    'notes.txt': () => write(path.join(staging, 'notes.txt'), 'Mine.\n'),
+    [`sample-skill.old-${id.replace('a', 'b')}`]: () => write(path.join(staging, `sample-skill.old-${id.replace('a', 'b')}`, 'SKILL.md'), 'No marker.\n'),
+  };
+  write(path.join(root, 'elsewhere', 'keep.md'), 'Keep.\n');
+  for (const make of [...Object.values(ours), ...Object.values(foreign)]) make();
+  // A replaced copy that was modified is the kit's, but only --force removes it.
+  const modified = `sample-skill.old-${id.replace('a', 'c')}`;
+  fs.cpSync(copy, path.join(staging, modified), { recursive: true });
+  write(path.join(staging, modified, 'mine.md'), 'Mine.\n');
+
+  const applied = cli(home, ['apply', '--source', source]);
+  assert.equal(applied.code, 0, applied.err);
+  const leftovers = applied.actions.filter((action) => action.kind === 'staging');
+  assert.deepEqual(leftovers.filter((action) => action.op === 'remove').map((action) => action.name).sort(), Object.keys(ours).sort());
+  assert.deepEqual(leftovers.filter((action) => action.op === 'skip').map((action) => action.name).sort(), [...Object.keys(foreign), modified].sort());
+  assert.deepEqual(fs.readdirSync(staging).sort(), [...Object.keys(foreign), modified].sort());
+  assert.equal(read(root, 'elsewhere', 'keep.md'), 'Keep.\n', 'removing a staged link never followed it');
+  let text = '';
+  run(['plan', '--source', source, '--home', home], { env: {}, osHome: home, cwd: home, stdout: (chunk) => { text += chunk; }, stderr: () => {} });
+  assert.match(text, /\nLeft over from an interrupted run \(skills for Claude Code\)\n {2}skip {4}.+notes\.txt\n/);
+
+  assert.equal(cli(home, ['apply', '--source', source, '--force']).code, 0);
+  assert.deepEqual(fs.readdirSync(staging).sort(), Object.keys(foreign).sort(), '--force removes the modified copy, never the foreign items');
+});
+
+test('the executor re-check before a link holds, with or without --force', (t) => {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  const skill = path.join(home, '.claude', 'skills', 'sample-skill');
+  for (const force of [false, true]) {
+    // The kit's copy, planned for conversion to a link, is replaced by a hand-made folder before the plan runs.
+    assert.equal(cli(home, ['apply', '--source', source, '--skills', 'copy']).code, 0);
+    const planned = planOnly(home, 'apply', { source, skills: 'link' });
+    assert.equal(planned.actions.find((action) => action.path === skill).op, 'link');
+    fs.rmSync(skill, { recursive: true });
+    write(path.join(skill, 'SKILL.md'), 'Mine.\n');
+    planned.ctx.force = force;
+    const results = executePlan(planned.actions, planned.ctx);
+    assert.match(resultFor(results, skill).error, /no longer this kit's/, `force ${force}`);
+    assert.deepEqual(snapshot(skill), { 'SKILL.md': 'Mine.\n' }, `force ${force}`);
+    fs.rmSync(skill, { recursive: true });
+  }
+});
+
+test('--force at the executor never extends to foreign items', (t) => {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  const mine = '---\nname: runner\n---\nHand-written.\n';
+  const claudeRunner = path.join(home, '.claude', 'agents', 'runner.md');
+  const codexRunner = path.join(home, '.codex', 'agents', 'runner.toml');
+  const linked = path.join(home, '.claude', 'skills', 'sample-skill');
+
+  cli(home, ['apply', '--source', source]);
+  fs.writeFileSync(claudeRunner, read(claudeRunner).replace('model: haiku', 'model: opus'));
+  let planned = planOnly(home, 'apply', { source, force: true });
+  fs.writeFileSync(claudeRunner, mine);
+  let results = executePlan(planned.actions, { ...planned.ctx, force: true });
+  assert.match(resultFor(results, claudeRunner).error, /no longer this kit's/);
+  assert.equal(read(claudeRunner), mine);
+
+  planned = planOnly(home, 'uninstall', { source, force: true });
+  fs.writeFileSync(codexRunner, 'name = "runner"\n');
+  results = executePlan(planned.actions, { ...planned.ctx, force: true });
+  assert.match(resultFor(results, codexRunner).error, /no longer this kit's/);
+  assert.equal(read(codexRunner), 'name = "runner"\n');
+
+  for (const command of ['apply', 'uninstall']) {
+    assert.equal(cli(home, ['apply', '--source', source, '--skills', 'link']).code, 0);
+    planned = planOnly(home, command, { source, skills: 'copy', force: true });
+    removeLink(linked);
+    write(path.join(linked, 'SKILL.md'), 'Mine.\n');
+    results = executePlan(planned.actions, { ...planned.ctx, force: true });
+    assert.match(resultFor(results, linked).error, /no longer this kit's/, command);
+    assert.deepEqual(snapshot(linked), { 'SKILL.md': 'Mine.\n' }, command);
+    fs.rmSync(linked, { recursive: true });
+  }
+});
+
+test('removing a copy unlinks the links inside it before any recursive removal', (t) => {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  const copy = path.join(home, '.claude', 'skills', 'sample-skill');
+  const elsewhere = path.join(root, 'elsewhere');
+  write(path.join(elsewhere, 'keep.md'), 'Keep.\n');
+  assert.equal(cli(home, ['apply', '--source', source]).code, 0);
+  fs.symlinkSync(elsewhere, path.join(copy, 'top-link'), 'junction');
+  fs.symlinkSync(elsewhere, path.join(copy, 'references', 'nested-link'), 'junction');
+
+  // Stands in for a recursive removal that follows links: it empties whatever a link inside the tree points to.
+  const rm = fs.rmSync;
+  const followAndDelete = (dir) => {
+    for (const name of fs.readdirSync(dir)) {
+      const child = path.join(dir, name);
+      if (fs.statSync(child).isDirectory()) followAndDelete(child);
+      else fs.unlinkSync(child);
+    }
+  };
+  const mock = t.mock.method(fs, 'rmSync', (target, options) => {
+    if (options?.recursive) {
+      const stat = fs.lstatSync(target, { throwIfNoEntry: false });
+      if (stat?.isSymbolicLink()) followAndDelete(target);
+      else if (stat?.isDirectory()) for (const entry of walk(target)) if (entry.type === 'link') followAndDelete(path.join(target, entry.path));
+    }
+    return rm.call(fs, target, options);
+  });
+  const removed = cli(home, ['uninstall', '--apply', '--source', source, '--force']);
+  mock.mock.restore();
+  assert.equal(removed.code, 0, removed.err);
+  assert.ok(!fs.existsSync(copy));
+  assert.equal(read(elsewhere, 'keep.md'), 'Keep.\n', 'the folder a link inside the copy pointed to is intact');
+});
+
+test('an open file inside a copy on Windows makes the replacement fail safely', { skip: process.platform !== 'win32' && 'renaming a folder with an open file succeeds off Windows' }, (t) => {
+  const { home, source, copy, original, sourceSkills } = installedCopy(t);
+  const fd = fs.openSync(path.join(copy, 'references', 'notes.md'), 'r');
+  let applied;
+  try {
+    applied = cli(home, ['apply', '--source', source]);
+  } finally {
+    fs.closeSync(fd);
+  }
+  // Windows refuses to rename a folder that holds an open file, so the first step fails and nothing has moved.
+  assert.equal(applied.code, 1);
+  assert.match(applied.actions.find((candidate) => candidate.path === copy).error, /EPERM|EBUSY|EACCES/);
+  assert.deepEqual(snapshot(copy), original);
+  assert.equal(skillState(copy, sourceSkills), 'our-copy');
+  assert.equal(cli(home, ['apply', '--source', source]).code, 0);
+  assert.equal(read(copy, 'SKILL.md'), 'Changed.\n');
+  assert.ok(!fs.existsSync(path.join(home, '.claude', STAGING_DIR_NAME)));
+});
+
+test('a copy whose line endings were converted to CRLF is current; a changed binary file is not', (t) => {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  const binary = Buffer.from([0x00, 0x01, 0x0d, 0x0a, 0x02]);
+  fs.writeFileSync(path.join(source, 'skills', 'sample-skill', 'data.bin'), binary);
+  assert.equal(cli(home, ['apply', '--source', source]).code, 0);
+  const copy = path.join(home, '.claude', 'skills', 'sample-skill');
+  for (const file of ['SKILL.md', 'references/notes.md']) fs.writeFileSync(path.join(copy, file), read(copy, file).replace(/\n/g, '\r\n'));
+  const again = cli(home, ['apply', '--source', source]);
+  assert.equal(again.actions.find((action) => action.path === copy).op, 'ok');
+  assert.match(read(copy, 'SKILL.md'), /\r\n/, 'the copy is left as Git converted it');
+
+  fs.writeFileSync(path.join(copy, 'data.bin'), Buffer.from([0x00, 0x01, 0x0a, 0x02]));
+  const changed = cli(home, ['apply', '--source', source]);
+  assert.match(changed.actions.find((action) => action.path === copy).detail, /modified since installed/);
+});
+
+test('files are hashed in chunks, with CRLF converted to LF in text across chunk boundaries', (t) => {
+  const { root } = sandbox(t);
+  const file = (name, content) => { const at = path.join(root, name); fs.writeFileSync(at, content); return at; };
+  const boundary = 64 * 1024;
+  const lf = 'a'.repeat(boundary - 1) + '\n' + 'b\n'.repeat(1000) + 'end\rlone';
+  const crlf = 'a'.repeat(boundary - 1) + '\r\n' + 'b\r\n'.repeat(1000) + 'end\rlone';
+  assert.equal(hashFile(file('crlf.txt', crlf)), hashFile(file('lf.txt', lf)));
+  assert.notEqual(hashFile(file('cr.txt', lf.replace('end\rlone', 'end\nlone'))), hashFile(file('lf2.txt', lf)), 'a lone CR is kept');
+  assert.equal(hashFile(file('trailing.txt', 'x\r')), hashFile(file('trailing2.txt', 'x\r')));
+  assert.notEqual(hashFile(file('trailing3.txt', 'x\r')), hashFile(file('trailing4.txt', 'x')));
+  const binaryCrlf = Buffer.concat([Buffer.alloc(boundary + 10, 0x41), Buffer.from([0x0d, 0x0a, 0x00])]);
+  const binaryLf = Buffer.concat([Buffer.alloc(boundary + 10, 0x41), Buffer.from([0x0a, 0x00])]);
+  assert.notEqual(hashFile(file('b1.bin', binaryCrlf)), hashFile(file('b2.bin', binaryLf)), 'a NUL anywhere makes the file binary');
+});
+
+test('a copied file keeps its executable mode', { skip: process.platform === 'win32' && 'Windows has no executable bit' }, (t) => {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  const script = path.join(source, 'skills', 'sample-skill', 'scripts', 'run.sh');
+  write(script, '#!/bin/sh\necho ok\n');
+  fs.chmodSync(script, 0o755);
+  assert.equal(cli(home, ['apply', '--source', source]).code, 0);
+  assert.equal(fs.statSync(path.join(home, '.claude', 'skills', 'sample-skill', 'scripts', 'run.sh')).mode & 0o777, 0o755);
+});
+
+test('only a missing path counts as absent; any other error makes an item foreign', (t) => {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  const skill = path.join(home, '.claude', 'skills', 'sample-skill');
+  const agent = path.join(home, '.claude', 'agents', 'runner.md');
+  const claude = adapters.find((adapter) => adapter.id === 'claude');
+  assert.equal(skillState(skill, path.join(source, 'skills')), 'absent');
+  assert.equal(agentFileState(claude, agent, 'runner'), 'absent');
+  const lstat = fs.lstatSync;
+  const mock = t.mock.method(fs, 'lstatSync', (target, options) => {
+    if (target === skill || target === agent) throw fsError('EACCES');
+    return lstat.call(fs, target, options);
+  });
+  try {
+    assert.equal(skillState(skill, path.join(source, 'skills')), 'foreign');
+    assert.equal(agentFileState(claude, agent, 'runner'), 'foreign');
+    const planned = planOnly(home, 'apply', { source });
+    assert.equal(planned.actions.find((action) => action.path === skill).op, 'skip');
+    assert.equal(planned.actions.find((action) => action.path === agent).op, 'skip');
+  } finally {
+    mock.mock.restore();
+  }
+});
+
+test('source edge cases: a marker-named file and a linked skill folder are refused', (t) => {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  write(path.join(source, 'skills', 'sample-skill', '.agent-routing-kit.json'), '{}\n');
+  let result = cli(home, ['plan', '--source', source]);
+  assert.equal(result.code, 1);
+  assert.match(result.err, /may not hold a file named \.agent-routing-kit\.json/);
+  fs.rmSync(path.join(source, 'skills', 'sample-skill', '.agent-routing-kit.json'));
+  // Further down the tree the name is an ordinary file.
+  write(path.join(source, 'skills', 'sample-skill', 'references', '.agent-routing-kit.json'), '{}\n');
+  assert.equal(cli(home, ['plan', '--source', source]).code, 0);
+
+  const outside = path.join(root, 'outside-skill');
+  write(path.join(outside, 'SKILL.md'), '---\nname: outside-skill\ndescription: Outside.\n---\n');
+  fs.symlinkSync(outside, path.join(source, 'skills', 'outside-skill'), 'junction');
+  result = cli(home, ['plan', '--source', source]);
+  assert.equal(result.code, 1);
+  assert.match(result.err, /outside-skill: a skills source may hold only regular folders; links are not followed/);
+  removeLink(path.join(source, 'skills', 'outside-skill'));
+});
+
+test('uninstall proceeds with a warning when the override file is malformed', (t) => {
+  const { home } = sandbox(t);
+  assert.equal(cli(home, ['apply']).code, 0);
+  const dir = process.platform === 'win32' ? path.join(home, 'AppData', 'Roaming') : path.join(home, '.config');
+  write(path.join(dir, 'agent-routing-kit', 'config.json'), '{ not json');
+  const applied = cli(home, ['apply']);
+  assert.equal(applied.code, 1);
+  assert.match(applied.err, /not valid JSON/);
+  const removed = cli(home, ['uninstall', '--apply']);
+  assert.equal(removed.code, 0, removed.err);
+  assert.match(JSON.parse(removed.out).warnings[0], /not valid JSON.*ignored, because uninstall does not need the override file/);
+  assert.deepEqual(fs.readdirSync(path.join(home, '.claude', 'agents')), []);
+  let text = '';
+  run(['uninstall', '--home', home], { env: {}, osHome: home, cwd: home, stdout: (chunk) => { text += chunk; }, stderr: () => {} });
+  assert.match(text, /\n {2}warning .+not valid JSON/);
 });

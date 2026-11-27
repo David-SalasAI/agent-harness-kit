@@ -27,8 +27,8 @@ Options
   --scope <user|project>    user (default): the harness homes under your home folder; project: the repository
   --project <dir>           the project root for --scope project (default: the current folder)
   --skills <auto|link|copy> how skills are installed (default: auto - link from a stable source, otherwise copy)
-  --force                   also replace or remove the kit's own skill copies that were modified since installed
-                            (never files the kit did not install)
+  --force                   also replace or remove skill copies modified since installed. It acts only on the kit's
+                            own copy folders, including anything you added inside them; never on other files or folders
   --config <file>           the override file (default: see docs/DESIGN.md; also AGENT_ROUTING_KIT_CONFIG)
   --set <path=value>        override one setting for this run, repeatable, for example
                             --set harnesses.claude.models.top=opus  --set roles.implementer.tier=top
@@ -97,7 +97,16 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
     copyReason = 'copied, not linked: the source is in node_modules, a package cache or the temporary folder, which may be deleted';
   }
 
-  const config = readConfig(paths.configPath, paths.configRequired, ids);
+  // Uninstall needs no model settings, so an unreadable override file is reported and does not stop it.
+  const warnings = [];
+  let config;
+  try {
+    config = readConfig(paths.configPath, paths.configRequired, ids);
+  } catch (error) {
+    if (command !== 'uninstall') throw error;
+    warnings.push(`${error.message}; ignored, because uninstall does not need the override file`);
+    config = null;
+  }
   const settings = mergeSettings(
     loadDefaults(path.join(PACKAGE_ROOT, 'tiers', 'defaults.json'), ids),
     config,
@@ -117,7 +126,7 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
     op: 'skip', kind: 'harness', harnesses: [id], name: id, path: paths.homes[id],
     detail: 'skipped: not installed (name it with --harness to install anyway)',
   }));
-  return { ctx, paths, scope, sourceRoot, configFound: config !== null, actions: [...skipped, ...buildPlan(ctx)] };
+  return { ctx, paths, scope, sourceRoot, warnings, configFound: config !== null, actions: [...skipped, ...buildPlan(ctx)] };
 }
 
 function render(run, results, applied, command) {
@@ -126,11 +135,14 @@ function render(run, results, applied, command) {
   lines.push(`agent-routing-kit ${command}${applied ? '' : ' (plan only: nothing is changed)'}`);
   lines.push(`  source  ${run.sourceRoot}`);
   lines.push(`  scope   ${run.scope}${run.scope === 'project' ? ` (${run.paths.project})` : ''}`);
-  lines.push(`  config  ${run.paths.configPath}${run.configFound ? '' : ' (not found: built-in defaults)'}`);
+  lines.push(`  config  ${run.paths.configPath}${run.configFound ? '' : run.warnings.length ? ' (not used: built-in defaults)' : ' (not found: built-in defaults)'}`);
+  for (const warning of run.warnings) lines.push(`  warning ${warning}`);
   let heading;
   for (const action of run.actions) {
     const titles = action.harnesses.map((id) => allAdapters.find((adapter) => adapter.id === id).title).join(', ');
-    const next = { agent: `${titles} agents`, skill: `Skills for ${titles}`, harness: 'Harnesses' }[action.kind];
+    const next = {
+      agent: `${titles} agents`, skill: `Skills for ${titles}`, staging: `Left over from an interrupted run (skills for ${titles})`, harness: 'Harnesses',
+    }[action.kind];
     if (next !== heading) lines.push('', heading = next);
     const result = outcome.get(action);
     const label = result ? (result.error ? 'FAILED' : result.done.split(' ')[0]) : action.op;
@@ -175,7 +187,7 @@ export function run(argv, io = {}) {
       const outcome = new Map((results ?? []).map((result) => [result.action, result]));
       out(JSON.stringify({
         command, applied, scope: prepared.scope, source: prepared.sourceRoot,
-        config: prepared.paths.configPath, configFound: prepared.configFound,
+        config: prepared.paths.configPath, configFound: prepared.configFound, warnings: prepared.warnings,
         actions: prepared.actions.map((action) => ({
           op: action.op, kind: action.kind, harnesses: action.harnesses, name: action.role ?? action.name,
           path: action.path, detail: action.detail,

@@ -3,22 +3,31 @@
 // Action: { op, kind, harnesses, path, detail, ... }
 //   op    'write' | 'link' | 'copy' | 'remove' (changes)   'ok' (up to date)   'skip' (not ours, or kept: left alone)
 //   kind  'agent' (adapter, role, content)   'skill' (name, source)   'harness' (name: skipped as not installed)
+//         'staging' (name: an item an interrupted run left in the kit's staging folder)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { matchesManifest, sourceManifest } from './files.js';
 import { NAME_PATTERN, toLf } from './format.js';
-import { SKILL_MARKER_FILE, agentFileState, isInside, realPath, samePath, skillState } from './ownership.js';
+import {
+  SKILL_MARKER_FILE, agentFileState, inspect, isInside, realPath, samePath, skillState, stagingDirFor, stagingItemState,
+} from './ownership.js';
 import { resolveEffort, resolveModel } from './tiers.js';
 
 export const CHANGE_OPS = ['write', 'link', 'copy', 'remove'];
 
 const MODIFIED = 'modified since installed; left alone (rerun with --force to replace or remove it)';
 
-/** Skill folders in the source: every folder holding a SKILL.md. */
+/** Skill folders in the source: every folder holding a SKILL.md. A link at the top of the source is an error. */
 export function listSkills(sourceSkillsDir) {
   if (!fs.existsSync(sourceSkillsDir)) return [];
-  return fs.readdirSync(sourceSkillsDir, { withFileTypes: true })
+  const entries = fs.readdirSync(sourceSkillsDir, { withFileTypes: true });
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) {
+      throw new Error(`${path.join(sourceSkillsDir, entry.name)}: a skills source may hold only regular folders; links are not followed (replace it with a regular folder)`);
+    }
+  }
+  return entries
     .filter((entry) => entry.isDirectory() && NAME_PATTERN.test(entry.name)
       && fs.existsSync(path.join(sourceSkillsDir, entry.name, 'SKILL.md')))
     .map((entry) => entry.name)
@@ -100,6 +109,7 @@ function planSkills(ctx, actions) {
   const notInstalled = new Set(ctx.notInstalled ?? []);
   const skills = ctx.uninstall ? [] : listSkills(ctx.sourceSkillsDir);
   const manifests = new Map(skills.map((name) => [name, sourceManifest(path.join(ctx.sourceSkillsDir, name))]));
+  const stagingDirs = [];
 
   for (const { dir, installers, readers } of skillFolders(ctx)) {
     const harnesses = installers.filter((id) => selected.has(id));
@@ -133,6 +143,29 @@ function planSkills(ctx, actions) {
         const why = ctx.uninstall ? 'installed by this kit' : 'installed by this kit; the skill no longer exists';
         actions.push({ ...action, op: 'remove', detail: [why, forced(state)].filter(Boolean).join('; ') });
       }
+    }
+    const staging = stagingDirFor(dir);
+    if (stagingDirs.some((seen) => samePath(seen, staging))) continue;
+    stagingDirs.push(staging);
+    planStaging(ctx, staging, harnesses, actions);
+  }
+}
+
+/** Items an interrupted or partly failed run left in a staging folder: the kit's are removed, anything else reported. */
+function planStaging(ctx, staging, harnesses, actions) {
+  const stat = inspect(staging);
+  if (!stat?.isDirectory() || stat.isSymbolicLink()) return;
+  for (const name of fs.readdirSync(staging).sort()) {
+    const file = path.join(staging, name);
+    const state = stagingItemState(file);
+    const action = { kind: 'staging', harnesses, name, path: file };
+    if (state === 'absent') continue;
+    if (state === 'foreign') {
+      actions.push({ ...action, op: 'skip', detail: 'in the kit\'s staging folder but not recognised as the kit\'s; left alone' });
+    } else if (state === 'our-modified-copy' && !ctx.force) {
+      actions.push({ ...action, op: 'skip', detail: 'a replaced copy left by an interrupted run, modified since installed; left alone (rerun with --force to remove it)' });
+    } else {
+      actions.push({ ...action, op: 'remove', detail: ['left by an interrupted run of this kit', forced(state)].filter(Boolean).join('; ') });
     }
   }
 }

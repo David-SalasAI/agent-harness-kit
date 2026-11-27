@@ -2,6 +2,9 @@
 
 export const KIT = 'agent-routing-kit';
 
+/** The marker file inside a skill copy the kit installed: it names the kit, the skill and the manifest of its files. */
+export const SKILL_MARKER_FILE = `.${KIT}.json`;
+
 /** Role, skill and harness identifiers: lower case, digits, hyphens. */
 export const NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 
@@ -25,12 +28,13 @@ export function assertSingleLine(value, what) {
 
 /**
  * A double-quoted value that is valid both as a YAML double-quoted scalar and as a TOML basic string. The C1 controls
- * (U+0080 to U+009F) and the line and paragraph separators (U+2028, U+2029) are written as \uXXXX escapes, which both
- * formats accept, so no reader can take them for a line break.
+ * (U+0080 to U+009F), the line and paragraph separators (U+2028, U+2029), the byte order mark (U+FEFF) and the
+ * noncharacters U+FFFE and U+FFFF are written as \uXXXX escapes, which both formats accept, so no reader can take them
+ * for a line break or drop them as a byte order mark.
  */
 export function quoted(value) {
   return '"' + value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
-    .replace(/[\u0080-\u009f\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')) + '"';
+    .replace(/[\u0080-\u009f\u2028\u2029\ufeff\ufffe\uffff]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')) + '"';
 }
 
 const YAML_RESERVED = new Set(['true', 'false', 'null', 'yes', 'no', 'on', 'off', 'y', 'n']);

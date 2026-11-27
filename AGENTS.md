@@ -14,15 +14,16 @@ agent-routing-kit generates, from one role source and one tier table, each AI co
 | `tiers/defaults.json` | The only place model IDs live: tier and effort mappings per harness |
 | `skills/<name>/SKILL.md` | Skills installed into every harness; whatever is here gets installed |
 | `src/adapters/` | One module per harness, plus the registry and the adapter interface (`index.js`) |
-| `src/ownership.js` | The safety rules: what the kit may overwrite or remove |
+| `src/ownership.js` | The safety rules: what the kit may overwrite or remove, including leftovers in its staging folder |
 | `src/roles.js`, `src/tiers.js`, `src/paths.js` | Parsing and validation of roles, settings, locations and overrides |
 | `src/files.js`, `src/errors.js` | Walking folders without following links, SHA-256 manifests of skill copies; the usage error type |
 | `src/plan.js`, `src/apply.js`, `src/cli.js` | Planner (changes nothing), executor, command line |
 | `bin/agent-routing-kit.js` | The executable |
 | `test/` | `node:test` behaviour tests; run `npm test` |
+| `.github/workflows/test.yml` | CI: `npm test` on Linux, macOS and Windows with Node.js 22, 24 and 26 |
 | `docs/DESIGN.md` | Decisions, invariants, interfaces, verified sources, open questions |
 
-Node.js 20 or later, ES modules, no runtime dependencies. Tests and manual runs always pass `--home <scratch folder>`; never run the tool against a real home folder while developing.
+Node.js 22 or later (CI tests 22, 24 and 26 on Linux, macOS and Windows), ES modules, no runtime dependencies. Tests and manual runs always pass `--home <scratch folder>`; never run the tool against a real home folder while developing.
 
 ## Principles
 

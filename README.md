@@ -25,7 +25,7 @@ Routing happens at two levels:
 
 ## Usage
 
-Requires Node.js 20 or later. No runtime dependencies. Until the package is published, run it from a clone:
+Requires Node.js 22 or later. No runtime dependencies. Until the package is published, run it from a clone:
 
 ```
 node bin/agent-routing-kit.js plan         # show what would change; changes nothing
@@ -40,7 +40,7 @@ Once published, the same commands run as `npx agent-routing-kit plan`.
 | `--harness claude,codex,copilot` | The harnesses to act on. Default at user scope: those whose home folder exists (`~/.claude`, `~/.codex`, `~/.copilot`, or the folder their `--<id>-home` flag or environment variable names); the others are reported as "skipped: not installed". Naming a harness installs it even when its folder is absent. Default at project scope: all three |
 | `--scope user` or `--scope project` | Install for you (default), or into a repository so the roles travel with it (`--project <dir>`, default: the current folder) |
 | `--skills auto`, `link` or `copy` | Link skills where that is sound (a junction on Windows, a symbolic link elsewhere), otherwise copy. `auto` links only from a stable source: a source inside `node_modules`, a package cache or the temporary folder is copied |
-| `--force` | Also replace or remove the kit's own skill copies that you edited since they were installed. Never touches files the kit did not install |
+| `--force` | Also replace or remove skill copies you edited since they were installed. It acts only on the kit's own copy folders, including anything you added inside them; never on other files or folders |
 | `--config <file>` | The override file. Default: `%APPDATA%/agent-routing-kit/config.json` on Windows, `~/.config/agent-routing-kit/config.json` on macOS and Linux |
 | `--set <path=value>` | Override one setting for one run, for example `--set harnesses.claude.models.top=opus` |
 | `--source <dir>` | Use your own `roles/` and `skills/` instead of the built-in ones |
@@ -68,7 +68,7 @@ Precedence: built-in defaults, then the override file, then `--set`. Whatever is
 
 Every generated file carries a marker naming its own role. The kit regenerates and removes only files with that marker; a hand-written agent, a copy you saved under another name, and a skills folder it did not install are reported and left alone.
 
-Agent files are regenerated: edit the role source or the overrides, not the generated file. Skill copies are different: each records the SHA-256 of every file it installed, and a copy that no longer matches (a file added, changed or removed) is reported as "modified since installed; left alone" and is neither updated nor removed until you pass `--force`. See [the safety rules](docs/DESIGN.md#7-safety-rules-invariants).
+Agent files are regenerated: edit the role source or the overrides, not the generated file. Skill copies are different: each records the SHA-256 of every file it installed, and a copy that no longer matches (a file added, changed or removed) is reported as "modified since installed; left alone" and is neither updated nor removed until you pass `--force`. Line endings do not count as an edit: a text file Git converted to CRLF still matches. A copy is replaced through a staging folder beside the skills folder (`.agent-routing-kit-staging`): if the replacement fails, for example because a file in the old copy is open, the old copy stays in place, and anything a failed run leaves in the staging folder is removed by the next run. See [the safety rules](docs/DESIGN.md#7-safety-rules-invariants) and [linking and copying](docs/DESIGN.md#8-skills-link-or-copy).
 
 ## Harness support
 

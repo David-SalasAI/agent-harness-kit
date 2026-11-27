@@ -24,18 +24,18 @@ override file ───────┼─► settings + roles ─► plan ──
                                     apply executes the plan
 ```
 
-`plan` and `apply` run the same planner, so the plan is exactly what apply does. Sources are parsed and validated in full before anything is planned; a malformed role, tier table or override stops the run with nothing written.
+`plan` and `apply` run the same planner, so the plan is exactly what apply does. Sources are parsed and validated in full before anything is planned; a malformed role, tier table or override stops the run with nothing written. One exception: `uninstall` needs no roles and no model settings, so it does not read the roles, and an override file it cannot read (malformed, or named but missing) is reported as a warning instead of stopping it.
 
 | Module | Responsibility |
 |---|---|
 | `src/roles.js` | Parse and validate role sources |
 | `src/tiers.js` | Tier and effort scales; validate, merge and resolve settings |
 | `src/paths.js` | Harness homes, shared skills folder, project root, override file, `--set`; empty locations are errors |
-| `src/files.js` | Walking a folder without following links; SHA-256 manifests of skill folders |
+| `src/files.js` | Walking a folder without following links; SHA-256 manifests of skill folders (text hashed with CRLF as LF) |
 | `src/adapters/*.js` | One harness each: locations, rendering, recognising its generated files |
-| `src/ownership.js` | **The safety rules**: what counts as the kit's own file, link or copy |
+| `src/ownership.js` | **The safety rules**: what counts as the kit's own file, link, copy or staging item; removal that never follows links |
 | `src/plan.js` | Build the list of actions; changes nothing |
-| `src/apply.js` | Execute the actions, re-checking ownership before each change |
+| `src/apply.js` | Execute the actions, re-checking ownership before each change; replace skills through the staging folder |
 | `src/cli.js` | Arguments, output, exit codes; `run()` takes its environment as arguments |
 
 ## 3. Roles, tiers and efforts
@@ -86,7 +86,7 @@ All three layers share one shape, merged key by key:
 
 - **Location**: `--config <file>`, else `AGENT_ROUTING_KIT_CONFIG`, else `%APPDATA%\agent-routing-kit\config.json` on Windows and `$XDG_CONFIG_HOME/agent-routing-kit/config.json` (default `~/.config/...`) on macOS and Linux. A named file must exist; the default one is optional. JSON, because Node parses it without a dependency.
 - **`--set path=value`** uses the same paths (`--set harnesses.claude.models.top=opus`, `--set roles.runner.tier=harness-chosen`); the value `null` unpins. It lasts for that run only: the next `apply` without it regenerates from the file. Use the file for anything durable.
-- Unknown keys, harnesses, tiers and efforts are errors that name the offending path.
+- Unknown keys, harnesses, tiers and efforts are errors that name the offending path. `uninstall` reports a broken override file as a warning and carries on (section 2).
 - Not in v0.1: per-harness, per-role overrides. A tier remap covers the cases found so far.
 
 ## 5. Adapter interface
@@ -138,12 +138,13 @@ These carry over from the Windows-only predecessor and are enforced in `src/owne
 3. **Foreign files are never overwritten or removed.** They are reported as "left alone".
 4. **Own files are regenerated.** Hand edits to a generated file are overwritten on the next apply; the marker says so. Edit the source or the overrides.
 5. **Stale files are removed.** A generated file whose role no longer exists in the source, and an installed skill that no longer exists, are removed. Consequence: one source per scope. `--source` *replaces* the built-in roles and skills; applying from two sources in turn makes each remove the other's files.
-6. **Skills: links and copies are recognised separately.** The kit's link is a symbolic link or junction pointing at the folder of the same name inside the current skills source. The kit's copy is a real folder containing `.agent-routing-kit.json` with `"generatedBy": "agent-routing-kit"`, the folder's own skill name, and a manifest (`files`: each relative path with its SHA-256). Removing a link never follows it; only the kit's own copies are deleted recursively.
-7. **Edited copies are kept.** A copy whose files no longer match its manifest (a file added, changed or missing, or a link anywhere inside) is reported as "modified since installed; left alone" by `plan`, `apply` and `uninstall`, and is neither updated, converted to a link nor removed. `--force` replaces or removes such a copy; it applies only to the kit's own copies, never to foreign files or folders. A marker without a manifest counts as modified. Agent files are not protected this way (rule 4).
+6. **Skills: links and copies are recognised separately.** The kit's link is a symbolic link or junction pointing at the folder of the same name inside the current skills source. The kit's copy is a real folder containing `.agent-routing-kit.json` with `"generatedBy": "agent-routing-kit"`, the folder's own skill name, and a manifest (`files`: each relative path with its SHA-256). A text file (one without a NUL byte) is hashed with CRLF converted to LF, so a project-scope copy whose line endings Git converted (`core.autocrlf`) still matches; a binary file is hashed as it is. Files are hashed in chunks, never read whole. Removing a link never follows it; only the kit's own copies are deleted recursively, and every link inside such a copy is unlinked first, so the removal never depends on how the recursive delete treats links.
+7. **Edited copies are kept.** A copy whose files no longer match its manifest (a file added, changed or missing, or a link anywhere inside) is reported as "modified since installed; left alone" by `plan`, `apply` and `uninstall`, and is neither updated, converted to a link nor removed. `--force` replaces or removes such a copy, including anything added inside it; it applies only to the kit's own copy folders, never to foreign files or folders, and the executor applies it the same way. A marker without a manifest counts as modified. Agent files are not protected this way (rule 4).
 8. **Shared folders.** `uninstall --harness codex` keeps the skills in a folder that an unselected harness also reads (section 6).
-9. **Re-check before change.** The executor re-checks ownership, and for copies the manifest, immediately before each overwrite or removal; a failure in one change does not stop the others, and the run exits 1.
-10. The kit creates folders as needed and never removes a folder it did not install, even when empty.
+9. **Re-check before change.** The executor re-checks ownership, and for copies the manifest, immediately before each overwrite or removal, and again after moving a skill item aside (section 8); a failure in one change does not stop the others, and the run exits 1.
+10. The kit creates folders as needed and never removes a folder it did not install, even when empty. The one folder it removes is its own staging folder (section 8), once empty.
 11. **No fallback to the real home.** An empty or blank location flag or variable is an error (section 6).
+12. **Only "not found" means absent.** A path is absent only when inspecting it fails with ENOENT; any other error (no permission, a broken path) makes it foreign: left alone and reported.
 
 ## 8. Skills: link or copy
 
@@ -152,8 +153,17 @@ These carry over from the Windows-only predecessor and are enforced in `src/owne
 - **Link** where it is sound: a symbolic link on macOS and Linux; on Windows a **directory junction**, which needs no administrator rights or Developer Mode (a Windows symbolic link needs one of them). Node creates both through `fs.symlinkSync(source, target, 'junction')`. Edits to the source are live.
 - **Copy** in three cases, each stated in the output: (a) project scope, always: a link holds a path on one machine and does not travel with the repository; (b) in `auto` mode, a source that may not stay: one whose path (as given or resolved) has a `node_modules`, `_npx`, `dlx` or `dlx-*` segment, or that lies under the system temporary folder (`os.tmpdir()`). A package manager or a cleanup may delete or replace these and leave links dangling; (c) creating the link fails (a junction needs a local NTFS target), in `auto` mode only. With `--skills link` the source is linked as asked, and a failure is an error.
 - A copy is brought up to date by the next `apply`, unless it was edited since installed (section 7, rule 7). Switching mode converts the kit's own unedited link or copy to the other.
-- **A copy is installed atomically.** The skill is copied into a temporary sibling folder (`.<skill>.ark-tmp-<random>`), the marker and manifest are written, and only then is the old installation removed and the new folder renamed into place. A failure removes the temporary folder and leaves the old installation intact. A run killed outright can leave a `.<skill>.ark-tmp-*` folder; the kit never treats it as its own, so delete it by hand.
-- **Links inside a source skill are refused.** A skill source may hold only regular files and folders; a symbolic link or junction inside one stops the run with an error naming it, rather than being followed into a copy.
+- **Staging folder.** New copies and links are prepared, and replaced or removed items are parked, in `.agent-routing-kit-staging` beside the skills folder (for example `~/.claude/.agent-routing-kit-staging` for `~/.claude/skills`), so on the same volume and outside the folder every harness scans: no harness loads a staging item as a duplicate skill. When the skills folder is itself a link, the staging folder sits beside the folder it points to. Items are named `<skill>.new-<random>` and `<skill>.old-<random>`. The kit creates the staging folder when it needs it and removes it once empty; if something other than a plain folder holds that name, the change fails and nothing is touched.
+- **Replacing or removing an installed skill**, in this order (`src/apply.js`, `swapSkill`):
+  1. The new copy (files copied with their modes, then the marker with the manifest) or the new link is prepared in the staging folder.
+  2. The installed item is renamed aside into the staging folder. If the rename fails, nothing has moved. On Windows, renaming a folder that holds an open file fails this way (EPERM), so the original copy stays complete and recognised.
+  3. The renamed item is checked again: the kit's link, the kit's unmodified copy, or a modified copy with `--force`. If it no longer qualifies, it is renamed back and the change is reported as failed.
+  4. The new item is renamed into place (for a removal there is none).
+  5. The old item is removed. If that fails, the new item stays in place and the result names the leftover in the staging folder.
+
+  **Guaranteed:** a failure before step 4 completes leaves the original at the target, with its marker and every file, and still recognised; the new item is discarded. Only if putting the original back also fails (something new appeared at the target in between) does the error name where the original was kept. A removal in step 5 deletes links first and the marker last, so a removal that fails part-way leaves a backup the kit still recognises. **Not guaranteed:** the replacement is two renames, not one, so a harness that reads the skills folder between steps 2 and 4 can briefly see the skill missing; a run killed between those steps leaves the original in the staging folder and nothing at the target, which the next `apply` repairs by installing the skill again and removing the leftover.
+- **Leftovers in the staging folder** are listed by every plan under "Left over from an interrupted run" and removed by `apply` and `uninstall --apply`, after the same re-check: any link named like a staging item (removing a link never follows it), a `.new-` folder, and an `.old-` folder carrying the kit's marker for that skill whose files match the manifest or are only missing some (a part-removed backup holds nothing the kit did not install). An `.old-` copy with added or changed files is the kit's but modified, so only `--force` removes it. Anything else in the staging folder is reported and left alone.
+- **The skills source is checked.** A skill source may hold only regular files and folders; a symbolic link or junction inside one, or at the top of the skills source in place of a skill folder, stops the run with an error naming it, rather than being followed or silently skipped. A file named `.agent-routing-kit.json` at the top of a skill is refused, because it would stand in for the copy's marker.
 - A link whose source folder has moved is no longer recognised and is left alone; remove it by hand.
 
 ## 9. Verified behaviour and sources
