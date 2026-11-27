@@ -1,0 +1,34 @@
+{
+  "name": "agent-routing-kit",
+  "version": "0.1.0",
+  "description": "One set of agent roles, routed to the best-value model and effort in each AI coding harness.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "agent-routing-kit": "bin/agent-routing-kit.js"
+  },
+  "exports": "./src/index.js",
+  "files": [
+    "bin",
+    "src",
+    "roles",
+    "skills",
+    "tiers",
+    "docs/DESIGN.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "ai",
+    "agents",
+    "subagents",
+    "claude-code",
+    "codex",
+    "copilot",
+    "model-routing"
+  ]
+}

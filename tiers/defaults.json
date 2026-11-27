@@ -1,0 +1,16 @@
+{
+  "harnesses": {
+    "claude": {
+      "models": { "light": "haiku", "mid": "sonnet", "top": "fable", "session": "inherit" },
+      "efforts": { "low": "low", "medium": "medium", "high": "high" }
+    },
+    "codex": {
+      "models": { "light": "gpt-6-luna", "mid": "gpt-6.2-sol", "top": "gpt-6.2-astra", "session": "@top" },
+      "efforts": { "low": "low", "medium": "medium", "high": "high" }
+    },
+    "copilot": {
+      "models": { "light": null, "mid": null, "top": null, "session": null },
+      "efforts": { "low": null, "medium": null, "high": null }
+    }
+  }
+}
