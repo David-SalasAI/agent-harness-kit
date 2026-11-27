@@ -21,6 +21,7 @@ import { parseRole } from '../src/roles.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROLES = ['architect', 'implementer', 'researcher', 'reviewer', 'runner'];
+const SKILLS = ['agent-delegation', 'engineering-handoffs', 'research-and-documents'];
 const HOMES = ['.claude', '.codex', '.copilot'];
 // The tests in this file predate the Antigravity and Hermes adapters (test/adapters.test.js); they act on the original three.
 const ORIGINAL_HARNESSES = 'claude,codex,copilot';
@@ -271,14 +272,14 @@ test('uninstall is plan-only until --apply, then removes only generated files', 
   const before = allFiles(home).length;
 
   const planned = cli(home, ['uninstall']);
-  assert.equal(planned.ops('remove').length, 17);
+  assert.equal(planned.ops('remove').length, 17 + 2 * (SKILLS.length - 1));
   assert.equal(allFiles(home).length, before);
 
   assert.equal(cli(home, ['uninstall', '--apply']).code, 0);
   assert.deepEqual(fs.readdirSync(path.join(home, '.claude', 'agents')), ['mine.md']);
   assert.deepEqual(fs.readdirSync(path.join(home, '.codex', 'agents')), []);
   assert.deepEqual(fs.readdirSync(path.join(home, '.claude', 'skills')), []);
-  assert.ok(fs.existsSync(path.join(REPO, 'skills', 'routing-kit-placeholder', 'SKILL.md')), 'the skill source is untouched');
+  assert.ok(fs.existsSync(path.join(REPO, 'skills', 'agent-delegation', 'SKILL.md')), 'the skill source is untouched');
 });
 
 test('uninstall does not read the roles, so a broken role source cannot block it', (t) => {
@@ -662,15 +663,15 @@ test('project scope writes into the repository, copies skills, and leaves the ho
   assert.match(read(project, '.codex', 'agents', 'runner.toml'), /\nmodel = "gpt-6-luna"\n/);
   assert.match(read(project, '.github', 'agents', 'runner.agent.md'), /\nmodel: gpt-6-luna\n/);
   for (const dir of ['.claude/skills', '.agents/skills']) {
-    assert.ok(fs.lstatSync(path.join(project, dir, 'routing-kit-placeholder')).isDirectory(), dir);
-    assert.ok(fs.existsSync(path.join(project, dir, 'routing-kit-placeholder', 'SKILL.md')));
+    assert.ok(fs.lstatSync(path.join(project, dir, 'agent-delegation')).isDirectory(), dir);
+    assert.ok(fs.existsSync(path.join(project, dir, 'agent-delegation', 'SKILL.md')));
   }
   assert.deepEqual(allFiles(home), HOMES);
 
   // Copilot also reads .claude/skills in a repository: uninstalling Claude Code alone keeps the skills there.
   const partial = cli(home, ['uninstall', '--apply', '--scope', 'project', '--project', project, '--harness', 'claude']);
   assert.match(partial.ops('skip').find((action) => action.kind === 'skill').detail, /also serves copilot, which is not selected$/);
-  assert.ok(fs.existsSync(path.join(project, '.claude', 'skills', 'routing-kit-placeholder', 'SKILL.md')));
+  assert.ok(fs.existsSync(path.join(project, '.claude', 'skills', 'agent-delegation', 'SKILL.md')));
   assert.deepEqual(fs.readdirSync(path.join(project, '.claude', 'agents')), []);
 
   // Hermes is user scope only, so naming it at project scope would be a usage error.
@@ -693,13 +694,13 @@ test('at user scope a harness without a home folder is skipped unless named with
   const partial = cli(home, ['apply', '--no-default-harness']);
   assert.deepEqual(partial.ops('skip').map((action) => action.name), ['claude', 'copilot', 'antigravity', 'hermes']);
   assert.ok(fs.existsSync(path.join(home, '.codex', 'agents', 'runner.toml')));
-  assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'routing-kit-placeholder')));
+  assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'agent-delegation')));
   assert.ok(!fs.existsSync(path.join(home, '.claude')) && !fs.existsSync(path.join(home, '.copilot')));
   // Copilot and Hermes also read the shared skills folder, but none is installed: a plain uninstall
   // removes the skills there instead of keeping them for harnesses that are absent.
   const plain = cli(home, ['uninstall', '--apply', '--no-default-harness']);
   assert.equal(plain.code, 0, plain.err);
-  assert.deepEqual(plain.actions.filter((action) => action.kind === 'skill').map((action) => action.op), ['remove']);
+  assert.deepEqual(plain.actions.filter((action) => action.kind === 'skill').map((action) => action.op), SKILLS.map(() => 'remove'));
   assert.deepEqual(fs.readdirSync(path.join(home, '.agents', 'skills')), []);
 
   const named = cli(home, ['apply', '--harness', 'copilot']);
@@ -759,6 +760,8 @@ test('the built-in role and skill sources are valid', () => {
   assert.deepEqual(roles.map((role) => `${role.name}:${role.tier}:${role.effort}`), [
     'architect:top:high', 'implementer:mid:medium', 'researcher:mid:medium', 'reviewer:session:high', 'runner:light:low',
   ]);
+  assert.deepEqual(fs.readdirSync(path.join(REPO, 'skills')), SKILLS);
+  for (const skill of SKILLS) assert.match(read(REPO, 'skills', skill, 'SKILL.md'), new RegExp(`^---\r?\nname: ${skill}\r?\ndescription: `));
 });
 
 /** Every file under a folder with its contents (links listed as such), to assert that an installation survived intact. */

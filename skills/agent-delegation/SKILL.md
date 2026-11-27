@@ -1,0 +1,96 @@
+---
+name: agent-delegation
+description: Route subagent work to the best-value model and effort. Use before handing any subtask to a subagent, when planning parallel or multi-agent work, when the user names a model or effort, and when starting design-first work on complex code or a high-end interface.
+---
+
+# Agent delegation
+
+Send each subtask to the cheapest tier that will do it well. Keep judgement (design choices, synthesis, the final review of what the user receives) on the main session. Pair this skill with `engineering-handoffs` for code and `research-and-documents` for research, writing and presentations.
+
+## Precedence
+
+1. **The user's explicit instruction** about a model or effort, for the session or one subagent, wins. Pass it on the call; it overrides role settings and defaults.
+2. **Design-first work** (below) may run above the session's model.
+3. **The role table.**
+4. **The harness default** for a subagent started without a role.
+
+Apart from 1 and 2, no subagent runs above the session's own model. If a row calls for more than the session has, use the session's model and say so.
+
+## Role table
+
+Roles map to tiers; the kit's `tiers/defaults.json` maps each tier to a model for each harness, and the user may override it. Look there for current model IDs.
+
+| Task type | Role | Tier | Effort |
+|---|---|---|---|
+| Scripted commands with a mechanical answer: run a suite or build, fetch a known page, list or count files | `runner` | light | low |
+| Research, source gathering, code reading, inventories, first drafts | `researcher` | mid | medium |
+| Implementation whose design is settled: feature slice, fix, refactor, edits to a spec, sweeps, review fixes | `implementer` | mid | medium |
+| Independent review of a consequential change or decision document | `reviewer` | the session's model | high |
+| Design-first work, first session | `architect` | top | high |
+| Design decisions, synthesis, the final report | main session | session | session |
+
+A role agent carries its own model and effort. For any other subagent, pass the model and effort from this table on the call. Changes that touch security, identity, authorization, data writes or migrations, or that failed twice on mid, deserve the strongest model the session itself runs on, at high effort. Do not use the highest effort levels unless the user asks.
+
+## Design-first work
+
+This means designing complex code (new architecture or module boundaries, a data model, concurrency, security design, a cross-cutting refactor) or a high-end user interface (a design system, flagship screens, interaction-heavy UI).
+
+- **First session:** design and build the first version on the top tier at high effort: the `architect` role, or the main session if it already runs there. If the main session is on a lighter model, delegate to `architect` rather than switching models mid-conversation, which discards the prompt cache.
+- **Record the design** where later sessions will find it (the tracking issue or the repository's design document): decisions and reasons, boundaries, invariants, interfaces, and the visual and interaction rules of a UI.
+- **Later sessions:** enhancements and fixes that follow the recorded design go to `implementer` on mid. Return to the top tier only when the design itself must change, or the user asks.
+
+## When not to delegate
+
+Below the overhead line: a change smaller than the brief it needs is cheaper done directly. So is any check whose output you need immediately and can read in one call.
+
+## One job per agent
+
+At most three deliverables and one commit per agent; an agent's cost grows with the square of its length. Independent items get separate agents, in parallel up to a small number (about four). Parallel agents that change files each work in their own git worktree; read-only agents need none. No agent edits outside its own scope.
+
+## The brief
+
+Subagents see neither memory nor the conversation. Each brief carries:
+
+- the goal and what it is for;
+- the constraints in force: what is out of bounds, and privacy limits (no personal, company or customer names in external requests);
+- the files, quoted lines (`path:line`) and sources to start from, so it does not hunt for them;
+- the branch or worktree it owns and its base, or "do not commit";
+- the gates it must pass (`engineering-handoffs`), or for research the output shape and sources (`research-and-documents`);
+- the report: what changed, each gate's result in one line, decisions needing review, what remains. A few hundred words.
+
+## Scope and fixes
+
+Inside its brief, a subagent carries ordinary prerequisites and fixes through to completion rather than merely noting them. Outside its brief, it reports them, and the main session carries them through itself or with another agent.
+
+## Reviews
+
+- A fresh `reviewer` each round gets the intended behaviour, the affected callers, what must keep working and the diff, never the plan or the reasoning. Never resume the author across rounds.
+- Material findings block until resolved. If they remain after two rounds, stop and bring them to the user with a recommendation instead of starting a third.
+- **When each round finds a new defect in the same mechanism, prefer simplifying or removing that mechanism over patching it again.** A mechanism that keeps producing defects is usually more complicated than the problem needs.
+- Low-severity remainders go to the tracker.
+
+## Context budget
+
+Tell long-running subagents to hand back: at about 120k tokens, start nothing new; at about 150k, finish the item in hand and report the rest; at about 200k, stop and report. Give the remainder to a fresh agent with what the report learned.
+
+## Commits
+
+Only the main session commits, merges and pushes, one at a time, under the repository's own rules. A subagent leaves its changes uncommitted and reports, unless the brief says otherwise.
+
+## Harness notes
+
+| | Per-call model and effort | Automatic model selection |
+|---|---|---|
+| Claude Code | `model` and `effort` on the subagent call | A role may inherit the session's model |
+| Codex | Name the role and ask for model and effort in the spawn request; a role file's setting may take precedence, so test before relying on it | None; the session tier is pinned in the tier table |
+| GitHub Copilot | Each role's file pins its tier's model (an unavailable model falls back to the session's); the user may name a model in the prompt. Effort is not documented for the CLI | Auto, and Fusion where offered, choose per task and override pins; users who prefer them map every Copilot tier to none |
+| Antigravity | Plugin subagents take `flash`, `pro` or `inherit`; no effort setting | The Orchestrator pairs a planner and an executor model for the main session, set in the model picker |
+| Hermes Agent | With the advanced-delegation plugin, one route per role (model and effort); without it, one global delegation model | None by default |
+
+## Billing
+
+Subscription routes stretch an allocation: cheaper tiers make it last longer, and another harness draws on another allocation. Metered routes (an API key or a router) cost money per call, so cap the top tier deliberately and prefer prompt caching.
+
+## Measuring
+
+Judge a routing change by cost per completed task, not per token. Compare comparable periods before and after from the harness's usage view or session logs, and record the result on the tracking issue.
