@@ -7,6 +7,20 @@ Status: first version (v0.1), tracked in issue #5. This document is the referenc
 1. **Across harnesses.** Many developers use several harnesses (Claude Code, OpenAI Codex, GitHub Copilot in its CLI and in VS Code, Google Antigravity, Hermes Agent) on the same project, hosted on GitHub or Azure DevOps. They switch to stay within each subscription's allocation, or because one model family is better value for a class of work.
 2. **Within a harness.** Each subtask goes to the agent and tier with the best value and capability, which stretches the subscription's allocation.
 
+**Billing mode decides what "best value" means.**
+
+- A **subscription** route spends an allocation, often in rolling windows and sometimes in separate pools per model family. The goal is the most completed work before the allocation runs out.
+- A **metered** route spends money on every token, through an API key or a router such as OpenRouter. The goal is the lowest cost per completed task, so the top tier is a cost decision as much as a capability one.
+
+Billing belongs to the route, not to the harness, and many harnesses are mixed:
+
+- Hermes Agent pairs subscription sign-ins with metered providers.
+- Antigravity can spend paid credits beyond its quota.
+- Claude Code and Codex run metered when configured with an API key.
+- Custom harnesses built directly on a model API are metered.
+
+v0.1 records this in the documentation and the defaults: metered tiers are chosen with cost in mind and flagged in the README. It does not yet model billing in the tier table. A `billing` attribute per harness or route, and billing-aware defaults, are open question 13.
+
 The kit serves both from one source. Level 2 is the generator: roles map to tiers, adapters map tiers to models. Level 1 follows from generating the *same* roles for every harness, at user or project scope, and from three conventions the kit assumes:
 
 - **Instructions that travel.** One canonical `AGENTS.md` per repository, with `CLAUDE.md` importing it (`@AGENTS.md`) and nothing pointing back, so every harness reads the same rules. The kit does not generate these files.
@@ -225,3 +239,4 @@ Read on 27 November 2026; none of the pages shows a last-updated date.
 10. **Hermes project scope.** The source shows a single `config.yaml` in the Hermes home and no project-level file, so Hermes is user scope only. Hermes loads a repository's `.agents/skills` only from a trusted project folder; whether to add a project-scope reader is open.
 11. **Hermes config merge.** The user merges the generated file by hand. A Hermes user-level include, or a scripted `hermes config` merge, would remove the step; neither exists in 0.22.5. Also open: the exact plugin install form on other Hermes builds, and whether the `session` tier should write a route that names the session's own model instead of none.
 12. **Hermes model slugs** are defaults from a cached catalog and can be renamed or retired; users confirm them against their own OpenRouter list. `openrouter/auto` as a harness-chosen setting is untested.
+13. **Billing as data.** Should the tier table carry a `billing` attribute (`subscription`, `metered`, `mixed`) per harness or per route? It would let the kit warn when a metered route maps a role to the top tier, and pick cheaper defaults for metered harnesses, including custom harnesses built on a model API. v0.1 documents billing (section 1 and the README) but does not model it.
