@@ -20,7 +20,7 @@ What "best value" means depends on how a harness pays for its models, so the kit
 | | Subscription | Metered |
 |---|---|---|
 | Pays with | A plan's allocation, usually in rolling windows (for example five-hourly and weekly), sometimes with separate pools per model family | Every token, at the provider's price, through an API key or a router such as OpenRouter |
-| Examples | Claude Code, Codex and GitHub Copilot on a subscription; Google Antigravity within its quota | Hermes Agent on OpenRouter or an API key; custom harnesses built directly on a model API; any harness configured with an API key |
+| Examples | Claude Code and Codex on a subscription; GitHub Copilot on a subscription whose monthly AI credits are priced per token; Google Antigravity within its quota | Hermes Agent on OpenRouter or an API key; custom harnesses built directly on a model API; any harness configured with an API key |
 | Routing goal | The most completed work before the allocation runs out. Cheaper tiers stretch it; switching harness draws on another allocation | The lowest cost per completed task. Every top-tier call is billed, so cap the top tier deliberately and prefer provider-side routing and prompt caching |
 | What a wrong route costs | Allocation, so the work stops sooner | Money, immediately |
 
@@ -32,7 +32,7 @@ If you build your own harness on a model API, it is metered. Give it an adapter 
 
 - **Roles.** A small set of roles, each with one job: `runner` (scripted commands), `researcher` (sources and reading), `implementer` (changes to a settled design), `reviewer` (fresh-context review) and `architect` (design-first work). The runner and reviewer must not edit files. Claude Code and Antigravity enforce this: their agent files withhold the file-editing tools (Claude Code: Write and Edit; Antigravity: `edit_file` and `write_file`; both keep the shell). In Codex, Copilot and Hermes Agent the restriction is in the role's instructions only.
 - **Tiers, not models.** Each role maps to a tier: light, mid, top, or *harness-chosen*. Each harness adapter maps tiers to its own model IDs in one data file, so a new model release means editing one line.
-- **Harness-chosen is a normal setting.** Some harnesses route models automatically (for example GitHub Copilot's automatic model selection). An adapter can leave the model unpinned and let the harness decide.
+- **Harness-chosen is a normal setting.** Some harnesses route models automatically (for example GitHub Copilot's automatic model selection, an opt-in there). An adapter can leave the model unpinned and let the harness decide.
 - **The user always wins.** An explicit model or effort instruction in the prompt overrides every role and default.
 - **Design-first work starts at the top.** Designing complex code or a high-end user interface starts on the most capable model; later enhancements and fixes fall back to a cheaper capable model.
 - **Skills carry the method.** Portable skills teach the orchestrating session how to delegate, how to write briefs, how to check work with pass/fail gates, and how to review it with a fresh agent.
@@ -77,6 +77,18 @@ Roles name a tier; [tiers/defaults.json](tiers/defaults.json) maps each tier to 
 }
 ```
 
+Copilot pins a model per role by default: `gpt-6-luna` (light), `gpt-6.1-terra` (mid) and `claude-opus-5.5` (top); the reviewer has no `model` line and inherits. To prefer Copilot's automatic selection (Auto, and Copilot Fusion where offered), set every Copilot tier to `null` so no agent file pins a model:
+
+```json
+{
+  "harnesses": {
+    "copilot": { "models": { "light": null, "mid": null, "top": null, "session": null } }
+  }
+}
+```
+
+Under Auto the Copilot CLI ignores pins anyway: subagents use the resolved session model.
+
 Precedence: built-in defaults, then the override file, then `--set`. Whatever is generated, an explicit model or effort instruction in your prompt wins at run time.
 
 ### What it will and will not touch
@@ -91,7 +103,7 @@ Agent files are regenerated: edit the role source or the overrides, not the gene
 |---|---|---|---|
 | Claude Code | built | Subscription, or metered with an API key | Agent files with model and effort per role; user and project scope |
 | OpenAI Codex | built | Subscription, or metered with an API key | Custom agents with model and reasoning effort per role; user and project scope |
-| GitHub Copilot | built | Subscription (premium requests) | Custom agents for the Copilot CLI and Copilot in VS Code; model left to Copilot by default; project scope not yet confirmed by a real run in VS Code |
+| GitHub Copilot | built | Subscription: monthly AI credits, priced per token (since June 2026) | Custom agents with a pinned model per role; Auto/Fusion opt-in (set every Copilot tier to `null`, below). For the Copilot CLI and Copilot in VS Code; project scope not yet confirmed by a real run in VS Code |
 | Google Antigravity | built: one plugin (plugin loading verified in the desktop app and the VS Code extension, 27 November 2026) | Subscription quota, separate for Gemini and for Claude and GPT models; optional paid credits beyond it | One plugin the kit owns, `~/.gemini/config/plugins/agent-routing-kit/` (user) or `.agents/plugins/agent-routing-kit/` (project), holding `plugin.json`, the subagents and copies of the skills. Each subagent has an explicit tool list derived from its role (enforced: the reviewer cannot edit), model `flash`, `pro` or `inherit`, no effort. You can turn the plugin off on Antigravity's Customizations page |
 | Hermes Agent | built: skills and routing config to merge | Mixed, per route: metered by default (OpenRouter), or a subscription sign-in where the provider supports one | Hermes has no file-defined agents. The kit writes one file, `routing.agent-routing-kit.yaml`, in the Hermes home for you to merge into `config.yaml`: the shared skills folder and one delegation route per role. It never edits `config.yaml` and installs nothing into Hermes. User scope only |
 
