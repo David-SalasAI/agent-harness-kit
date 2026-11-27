@@ -10,6 +10,7 @@ import antigravity, { MODELS, NATIVE_TOOLS, nativeTools } from '../src/adapters/
 import hermes, { parseRoute } from '../src/adapters/hermes.js';
 import { adapters } from '../src/adapters/index.js';
 import { run } from '../src/cli.js';
+import { UsageError } from '../src/errors.js';
 import { walk } from '../src/files.js';
 import { removeLink } from '../src/ownership.js';
 import { resolvePaths } from '../src/paths.js';
@@ -327,19 +328,27 @@ test('Hermes: a marked copy under another *.agent-routing-kit.yaml name is never
   assert.equal(hermes.isGenerated(original, 'routing'), true);
 });
 
-test('HERMES_HOME is read as Hermes reads it: ~ and variables expanded, blank unset, never suffixed', () => {
+test('HERMES_HOME is read as Hermes reads it: ~ and variables expanded, blank unset, never suffixed, unreadable values refused', () => {
   const osHome = path.resolve('/real');
   const base = { cwd: path.resolve('/work'), osHome, adapters, options: {} };
   const hermesHome = (platform, env, options = {}) => resolvePaths({ ...base, platform, env, options }).homes.hermes;
+  const refused = (platform, value, pattern, label, env = {}) => assert.throws(
+    () => hermesHome(platform, { HERMES_HOME: value, ...env }), (error) => error instanceof UsageError && /HERMES_HOME=/.test(error.message) && pattern.test(error.message), label);
   for (const platform of ['linux', 'win32']) {
     assert.equal(hermesHome(platform, { HERMES_HOME: '~' }), osHome, `${platform}: ~`);
     assert.equal(hermesHome(platform, { HERMES_HOME: '~/h' }), path.join(osHome, 'h'), `${platform}: ~/`);
     assert.equal(hermesHome(platform, { HERMES_HOME: '  ~/h  ' }), path.join(osHome, 'h'), `${platform}: trimmed first`);
-    assert.equal(hermesHome(platform, { HERMES_HOME: '~user/h' }), path.resolve('/work', '~user/h'), `${platform}: ~user as written`);
+    refused(platform, '~user/h', /~user/, `${platform}: ~user refused`);
+    refused(platform, 'relative/h', /absolute/, `${platform}: relative refused`);
+    refused(platform, "/data/it's", /single quote/, `${platform}: single quote refused`);
+    refused(platform, '/data/a$$b', /\$\$/, `${platform}: $$ refused`);
+    // The same value is read only from the environment: --home ignores HERMES_HOME, so it does not apply.
+    assert.equal(hermesHome(platform, { HERMES_HOME: '~user/h' }, { home: '/scratch' }), path.resolve('/scratch/.hermes'), `${platform}: ignored under --home`);
     const root = path.resolve('/data');
     assert.equal(hermesHome(platform, { HERMES_HOME: '$ROOT/h', ROOT: root }), path.join(root, 'h'), `${platform}: $VAR`);
     assert.equal(hermesHome(platform, { HERMES_HOME: '${ROOT}/h', ROOT: root }), path.join(root, 'h'), `${platform}: \${VAR}`);
-    assert.equal(hermesHome(platform, { HERMES_HOME: '$UNSET_X/h' }), path.resolve('/work', '$UNSET_X/h'), `${platform}: unknown as written`);
+    refused(platform, '$UNSET_X/h', /\$UNSET_X.*not set/, `${platform}: unset $VAR refused`);
+    refused(platform, '${UNSET_X}/h', /UNSET_X.*not set/, `${platform}: unset \${VAR} refused`);
     // Blank is unset (Hermes strips the value): the platform default applies, and it is not a usage error.
     for (const blank of ['', '   ']) {
       assert.equal(hermesHome(platform, { HERMES_HOME: blank }), hermesHome(platform, {}), `${platform}: blank ${JSON.stringify(blank)}`);
@@ -351,12 +360,17 @@ test('HERMES_HOME is read as Hermes reads it: ~ and variables expanded, blank un
   // Forward slashes, which Windows also accepts, so these run on every host's path module.
   assert.equal(hermesHome('win32', { HERMES_HOME: '%ROOT%/h', ROOT: path.resolve('/data') }), path.resolve('/data/h'), 'win32: %VAR%');
   assert.equal(hermesHome('win32', { HERMES_HOME: '%root%/h', ROOT: path.resolve('/data') }), path.resolve('/data/h'), 'win32: case-insensitive');
+  refused('win32', '%UNSET_X%/h', /%UNSET_X%.*not set/, 'win32: unset %VAR% refused');
+  refused('win32', '%%/h', /%%/, 'win32: %% refused');
+  refused('win32', '/data/a%%b', /%%/, 'win32: %% inside refused');
   // Backslash separators only mean "separator" to a Windows host's path module.
   if (process.platform === 'win32') {
     assert.equal(hermesHome('win32', { HERMES_HOME: '%ROOT%\\h', ROOT: path.resolve('/data') }), path.resolve('/data/h'), 'win32: %VAR%\\');
     assert.equal(hermesHome('win32', { HERMES_HOME: '~\\h' }), path.join(osHome, 'h'), 'win32: ~\\');
   }
-  assert.equal(hermesHome('linux', { HERMES_HOME: '%ROOT%/h', ROOT: '/data' }), path.resolve('/work', '%ROOT%/h'), 'linux: %VAR% as written');
+  // On Linux % is literal, so the value is relative and Hermes ignores it.
+  refused('linux', '%ROOT%/h', /absolute/, 'linux: %VAR% is a relative path', { ROOT: '/data' });
+  assert.equal(hermesHome('linux', { HERMES_HOME: '/data/100%%' }), path.resolve('/data/100%%'), 'linux: %% is literal');
   assert.equal(hermesHome('linux', { HERMES_DATA_DIR_SUFFIX: '-channel-build-canary' }), path.join(osHome, '.hermes-channel-build-canary'));
   assert.equal(hermesHome('win32', { LOCALAPPDATA: path.resolve('/local'), HERMES_DATA_DIR_SUFFIX: '-t' }), path.resolve('/local/hermes-t'));
   // Other harness variables keep the strict rule: blank is a usage error.

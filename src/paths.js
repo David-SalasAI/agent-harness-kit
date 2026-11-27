@@ -40,7 +40,10 @@ export function resolvePaths({ options, env, platform, osHome, cwd, adapters }) 
   for (const adapter of adapters) {
     const own = flag(`${adapter.id}-home`);
     let fromEnv;
-    if (adapter.homeEnv && adapter.homeFromEnv) fromEnv = adapter.homeFromEnv(env[adapter.homeEnv], { home, platform, env });
+    // A harness that reads its own variable (homeFromEnv) may refuse values it cannot read; a flag or --home outranks it, so it is not read.
+    if (adapter.homeEnv && adapter.homeFromEnv) {
+      if (own === undefined && givenHome === undefined) fromEnv = adapter.homeFromEnv(env[adapter.homeEnv], { home, platform, env });
+    }
     else if (adapter.homeEnv) fromEnv = variable(adapter.homeEnv);
     if (own !== undefined) homes[adapter.id] = abs(own);
     else if (givenHome === undefined && fromEnv !== undefined) homes[adapter.id] = abs(fromEnv);
