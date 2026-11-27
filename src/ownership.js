@@ -1,6 +1,7 @@
 // The safety rules in one place. The kit only overwrites or removes what these functions recognise as its own;
 // both the planner and the executor ask here, the executor again immediately before each change.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { compareManifest, walk } from './files.js';
 import { KIT, SKILL_MARKER_FILE } from './format.js';
@@ -15,6 +16,9 @@ const STAGING_ITEM = /^([a-z][a-z0-9-]*)\.(new|old)-[0-9a-f]{12}$/;
 
 /** The lock file a run that changes skills holds in each staging folder it uses (src/apply.js). */
 export const STAGING_LOCK_NAME = 'run.lock';
+
+/** A lock older than this, whose process is not known to be running, is taken as left by a run that ended abruptly. */
+export const LOCK_STALE_MS = 10 * 60 * 1000;
 
 /** lstat, or null when nothing is there. Only ENOENT means absent; any other error is thrown. */
 export function lstatOrNull(file) {
@@ -161,4 +165,48 @@ export function removeTree(dir) {
 export function removeItem(target) {
   if (fs.lstatSync(target).isSymbolicLink()) removeLink(target);
   else removeTree(target);
+}
+
+function isRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM'; // it exists but belongs to someone else
+  }
+}
+
+function ago(ms) {
+  const minutes = Math.floor(ms / 60000);
+  return minutes < 1 ? 'less than a minute ago' : `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+}
+
+/**
+ * What is known about the run holding a run lock, and whether the lock is stale: last updated more than LOCK_STALE_MS
+ * ago and its process not known to be running. The process can be checked only when the lock was taken on this
+ * machine; a lock taken on another machine (a shared folder) is judged by its age alone. `text` and `mtimeMs` record
+ * what was judged, so a run breaking the lock can tell whether it is still the same lock. The planner and the executor
+ * both judge locks here.
+ */
+export function lockHolder(file) {
+  const stat = inspect(file);
+  let text = null;
+  let holder = {};
+  try {
+    text = fs.readFileSync(file, 'utf8');
+    holder = JSON.parse(text) ?? {};
+  } catch { /* unreadable or half-written: age decides */ }
+  const age = stat ? Date.now() - stat.mtimeMs : 0;
+  const pid = Number.isInteger(holder.pid) ? holder.pid : null;
+  const host = typeof holder.host === 'string' && holder.host ? holder.host : null;
+  const started = typeof holder.started === 'string' ? holder.started : null;
+  const running = host === os.hostname() && pid !== null && isRunning(pid);
+  const parts = [pid !== null ? `process ${pid}` : null, host && host !== os.hostname() ? `on ${host}` : null,
+    started ? `started ${started}` : null].filter(Boolean);
+  const who = [pid !== null ? `process ${pid}` : 'process not recorded', host ? `on ${host}` : 'host not recorded',
+    started ? `started ${started}` : null, stat ? `last updated ${ago(age)}` : null].filter(Boolean);
+  return {
+    gone: stat === null, stale: Boolean(stat) && age > LOCK_STALE_MS && !running, text, mtimeMs: stat?.mtimeMs ?? null,
+    describe: parts.join(', ') || 'no details recorded', who: who.join(', '),
+  };
 }
