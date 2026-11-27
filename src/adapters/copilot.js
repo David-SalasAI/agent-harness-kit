@@ -1,0 +1,30 @@
+// GitHub Copilot (Copilot CLI and Copilot in VS Code). Agent files: Markdown with YAML front matter (name, description, model).
+// Custom agent files have no effort field, and the default tier table pins no model: Copilot chooses.
+import path from 'node:path';
+import { isGeneratedMarkdown, quoted, renderMarkdownAgent, yamlScalar } from '../format.js';
+
+export default {
+  id: 'copilot',
+  title: 'GitHub Copilot',
+  homeEnv: 'COPILOT_HOME',
+  homeDirName: '.copilot',
+  agentExtension: '.agent.md',
+  roleKeys: [],
+
+  locations({ scope, home, project, agentsSkillsDir }) {
+    if (scope === 'project') {
+      return { agentsDir: path.join(project, '.github', 'agents'), skillsDir: path.join(project, '.agents', 'skills') };
+    }
+    return { agentsDir: path.join(home, 'agents'), skillsDir: agentsSkillsDir };
+  },
+
+  render({ role, model }) {
+    return renderMarkdownAgent([
+      ['name', quoted(role.name)],
+      ['description', quoted(role.description)],
+      ['model', model && yamlScalar(model)],
+    ], role.name, role.body);
+  },
+
+  isGenerated: isGeneratedMarkdown,
+};

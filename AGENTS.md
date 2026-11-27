@@ -4,7 +4,24 @@ This file is the canonical instruction set for AI agents and contributors. `CLAU
 
 ## Purpose
 
-agent-routing-kit generates, from one role source and one tier table, each AI coding harness's native subagent files and skills, so that delegated work runs on the best-value model and effort. See the [README](README.md). The design, once recorded, lives in `docs/DESIGN.md` and is the reference for later changes.
+agent-routing-kit generates, from one role source and one tier table, each AI coding harness's native subagent files and skills, so that delegated work runs on the best-value model and effort. See the [README](README.md). The design is recorded in [docs/DESIGN.md](docs/DESIGN.md) and is the reference for later changes; update it together with the code.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `roles/<name>.md` | Role sources: restricted front matter (`name`, `description`, `tier`, `effort`, `<harness>-<key>`) and the instructions |
+| `tiers/defaults.json` | The only place model IDs live: tier and effort mappings per harness |
+| `skills/<name>/SKILL.md` | Skills installed into every harness; whatever is here gets installed |
+| `src/adapters/` | One module per harness, plus the registry and the adapter interface (`index.js`) |
+| `src/ownership.js` | The safety rules: what the kit may overwrite or remove |
+| `src/roles.js`, `src/tiers.js`, `src/paths.js` | Parsing and validation of roles, settings, locations and overrides |
+| `src/plan.js`, `src/apply.js`, `src/cli.js` | Planner (changes nothing), executor, command line |
+| `bin/agent-routing-kit.js` | The executable |
+| `test/` | `node:test` behaviour tests; run `npm test` |
+| `docs/DESIGN.md` | Decisions, invariants, interfaces, verified sources, open questions |
+
+Node.js 20 or later, ES modules, no runtime dependencies. Tests and manual runs always pass `--home <scratch folder>`; never run the tool against a real home folder while developing.
 
 ## Principles
 

@@ -2,11 +2,16 @@
 
 One set of agent roles, routed to the best-value model and effort in each AI coding harness.
 
-> **Status: pre-release.** The design is in progress ([#5](https://github.com/David-SalasAI/agent-routing-kit/issues/5)). Nothing here is ready to install yet.
+> **Status: pre-release (v0.1 in development).** The generator, the three adapters and the command line are built and tested; the design is recorded in [docs/DESIGN.md](docs/DESIGN.md). The package is not published yet and the delegation skills are still to come, so run it from a clone.
 
 ## The problem
 
 AI coding harnesses can hand subtasks to subagents. Left alone, every subagent tends to run on the session's model: the most expensive one, even when the job is running a test suite or gathering sources. Each harness configures subagents differently, so a routing policy written for one does not carry over to the next.
+
+Routing happens at two levels:
+
+- **Across harnesses.** Many developers use several harnesses on the same project, for example Claude Code, OpenAI Codex and GitHub Copilot (in its CLI and in VS Code), and switch between them to stay within each subscription's allocation or because one model family is better value for a class of work. The same roles, rules and skills should be there whichever harness opens the repository.
+- **Within a harness.** Each subtask should go to the agent and tier with the best value and capability, which stretches the subscription's allocation.
 
 ## The approach
 
@@ -18,13 +23,55 @@ AI coding harnesses can hand subtasks to subagents. Left alone, every subagent t
 - **Skills carry the method.** Portable skills teach the orchestrating session how to delegate, how to write briefs, how to check work with pass/fail gates, and how to review it with a fresh agent.
 - **Safe installation.** One Node.js command generates each harness's native agent files and links the skills. It shows a plan by default, applies only when asked, and never deletes a file it did not generate.
 
+## Usage
+
+Requires Node.js 20 or later. No runtime dependencies. Until the package is published, run it from a clone:
+
+```
+node bin/agent-routing-kit.js plan         # show what would change; changes nothing
+node bin/agent-routing-kit.js apply        # generate the agent files and install the skills
+node bin/agent-routing-kit.js uninstall    # show what would be removed; add --apply to remove it
+```
+
+Once published, the same commands run as `npx agent-routing-kit plan`.
+
+| Option | Effect |
+|---|---|
+| `--harness claude,codex,copilot` | Act on some harnesses only (default: all three) |
+| `--scope user` or `--scope project` | Install for you (default), or into a repository so the roles travel with it (`--project <dir>`, default: the current folder) |
+| `--skills auto`, `link` or `copy` | Link skills where that is sound (a junction on Windows, a symbolic link elsewhere), otherwise copy |
+| `--config <file>` | The override file. Default: `%APPDATA%/agent-routing-kit/config.json` on Windows, `~/.config/agent-routing-kit/config.json` on macOS and Linux |
+| `--set <path=value>` | Override one setting for one run, for example `--set harnesses.claude.models.top=opus` |
+| `--source <dir>` | Use your own `roles/` and `skills/` instead of the built-in ones |
+| `--home <dir>` | Use another folder in place of your home folder, for trying the tool out safely |
+
+### Choosing models
+
+Roles name a tier; [tiers/defaults.json](tiers/defaults.json) maps each tier to a model per harness. To change the mapping without editing the package, write an override file:
+
+```json
+{
+  "harnesses": {
+    "claude": { "models": { "top": "opus" } },
+    "copilot": { "models": { "top": "<a model name from the Copilot model picker>" } }
+  },
+  "roles": { "implementer": { "tier": "top" } }
+}
+```
+
+Precedence: built-in defaults, then the override file, then `--set`. Whatever is generated, an explicit model or effort instruction in your prompt wins at run time.
+
+### What it will and will not touch
+
+Every generated file carries a marker naming its own role. The kit regenerates and removes only files with that marker; a hand-written agent, a copy you saved under another name, and a skills folder it did not install are reported and left alone. See [the safety rules](docs/DESIGN.md#7-safety-rules-invariants).
+
 ## Harness support
 
 | Harness | v0.1 | Notes |
 |---|---|---|
-| Claude Code | planned | Agent files with model and effort per role |
-| OpenAI Codex | planned | Custom agents with model and reasoning effort per role |
-| GitHub Copilot | planned | Custom agents; model left to Copilot by default |
+| Claude Code | built | Agent files with model and effort per role; user and project scope |
+| OpenAI Codex | built | Custom agents with model and reasoning effort per role; user and project scope |
+| GitHub Copilot | built | Custom agents for the Copilot CLI and Copilot in VS Code; model left to Copilot by default; project scope not yet confirmed by a real run in VS Code |
 | Antigravity | later | |
 | Hermes Agent | later | |
 

@@ -1,0 +1,188 @@
+# agent-routing-kit design
+
+Status: first version (v0.1), tracked in issue #5. This document is the reference for later changes: decisions and reasons, boundaries and invariants, interfaces, rejected alternatives and open questions. Change it together with the code.
+
+## 1. Premise: two levels of routing
+
+1. **Across harnesses.** Many developers use several harnesses (Claude Code, OpenAI Codex, GitHub Copilot in its CLI and in VS Code) on the same project, hosted on GitHub or Azure DevOps. They switch to stay within each subscription's allocation, or because one model family is better value for a class of work.
+2. **Within a harness.** Each subtask goes to the agent and tier with the best value and capability, which stretches the subscription's allocation.
+
+The kit serves both from one source. Level 2 is the generator: roles map to tiers, adapters map tiers to models. Level 1 follows from generating the *same* roles for every harness, at user or project scope, and from three conventions the kit assumes:
+
+- **Instructions that travel.** One canonical `AGENTS.md` per repository, with `CLAUDE.md` importing it (`@AGENTS.md`) and nothing pointing back, so every harness reads the same rules. The kit does not generate these files.
+- **Skills every harness reads.** The same skill folders are installed where each harness looks (section 6).
+- **Work state outside the harness.** State lives in the project's tracker (GitHub Issues or Azure DevOps work items) and the branch, never in one harness's memory. **Future feature, not built:** a tracker-neutral handoff convention (branch, gates passed, next action) taught by the skills, so a session in one harness can continue work begun in another. Nothing in v0.1 depends on a harness's memory, which keeps that door open.
+
+## 2. Pipeline
+
+```
+roles/<name>.md ──┐
+tiers/defaults.json ─┤                                   ┌─ write   agent files (per harness, per scope)
+override file ───────┼─► settings + roles ─► plan ──────┼─ link / copy   skills
+--set flags ─────────┘      (pure data)   (reads only)  └─ remove   only what the kit generated
+                                              │
+                                    apply executes the plan
+```
+
+`plan` and `apply` run the same planner, so the plan is exactly what apply does. Sources are parsed and validated in full before anything is planned; a malformed role, tier table or override stops the run with nothing written.
+
+| Module | Responsibility |
+|---|---|
+| `src/roles.js` | Parse and validate role sources |
+| `src/tiers.js` | Tier and effort scales; validate, merge and resolve settings |
+| `src/paths.js` | Harness homes, shared skills folder, project root, override file, `--set` |
+| `src/adapters/*.js` | One harness each: locations, rendering, recognising its generated files |
+| `src/ownership.js` | **The safety rules**: what counts as the kit's own file, link or copy |
+| `src/plan.js` | Build the list of actions; changes nothing |
+| `src/apply.js` | Execute the actions, re-checking ownership before each change |
+| `src/cli.js` | Arguments, output, exit codes; `run()` takes its environment as arguments |
+
+## 3. Roles, tiers and efforts
+
+**Role source** (`roles/<name>.md`): a restricted front matter block, then the instructions. The front matter is *not* YAML: each line is `key: value`, the value is the rest of the line taken literally; no quoting, lists, comments or continuation lines. Unknown or duplicate keys are errors. Keys: `name` (equals the file name; lower case, digits, hyphens), `description`, `tier`, `effort`, plus harness-specific keys written `<harness>-<key>` and declared by the adapter (v0.1: `claude-tools`, `claude-disallowed-tools`).
+
+**Tiers** a role may name:
+
+| Tier | Meaning |
+|---|---|
+| `light` | Cheapest model that follows instructions: scripted, mechanical work |
+| `mid` | The everyday capable model: research, implementation to a settled design |
+| `top` | The most capable model: design-first work |
+| `session` | The model of the session that delegates. Each harness table says how: its inherit keyword, `null` (leave it out), or a reference to another tier as the fallback |
+| `harness-chosen` | Never pinned, in any harness. Not present in tier tables |
+
+**Tier table** (`tiers/defaults.json`), one entry per harness: `models` maps `light`, `mid`, `top`, `session`; `efforts` maps `low`, `medium`, `high`. A model value is a model ID, `null` (write no model line: the harness decides), or `"@<tier>"` (use that tier's value; loops are rejected). An effort value is the harness's own word, or `null` (write no effort).
+
+| | light | mid | top | session | efforts |
+|---|---|---|---|---|---|
+| `claude` | haiku | sonnet | fable | `inherit` | low, medium, high as written |
+| `codex` | gpt-6-luna | gpt-6.2-sol | gpt-6.2-astra | `@top` | low, medium, high as written |
+| `copilot` | `null` | `null` | `null` | `null` | `null` (agent files have no effort field) |
+
+So there are two ways to leave the model to the harness: a `null` in that harness's table (Copilot's default, for every tier), or the role tier `harness-chosen` (all harnesses). Model IDs appear only in this file and in users' overrides.
+
+**Efforts**: the kit's scale is `low`, `medium`, `high`. Harness-only levels (Claude Code `xhigh`, `max`; Codex `xhigh`, `max`, `ultra`) are reachable by remapping, for example `harnesses.claude.efforts.high = "xhigh"`. They are not on the kit's scale because the routing policy reserves them for an explicit user request.
+
+**Built-in roles**: `runner` light/low, `researcher` mid/medium, `implementer` mid/medium, `reviewer` session/high, `architect` top/high.
+
+**Model families are not adapters.** A family such as Kimi enters through the tier table of a harness that accepts other providers: the user maps a tier to that model's ID in the override file. An adapter exists per harness (a file format and a set of locations), never per model.
+
+## 4. Overrides and precedence
+
+Built-in defaults < the user's override file < `--set` flags. At run time the **user's explicit model or effort instruction in the prompt always wins**: every supported harness lets a per-call or in-prompt choice override the agent file, and the kit sets nothing that blocks it.
+
+All three layers share one shape, merged key by key:
+
+```json
+{
+  "harnesses": {
+    "claude":  { "models": { "top": "opus" }, "efforts": { "high": "xhigh" } },
+    "copilot": { "models": { "top": "<a model name from Copilot's picker>" } }
+  },
+  "roles": { "implementer": { "tier": "top", "effort": "high" } }
+}
+```
+
+- **Location**: `--config <file>`, else `AGENT_ROUTING_KIT_CONFIG`, else `%APPDATA%\agent-routing-kit\config.json` on Windows and `$XDG_CONFIG_HOME/agent-routing-kit/config.json` (default `~/.config/...`) on macOS and Linux. A named file must exist; the default one is optional. JSON, because Node parses it without a dependency.
+- **`--set path=value`** uses the same paths (`--set harnesses.claude.models.top=opus`, `--set roles.runner.tier=harness-chosen`); the value `null` unpins. It lasts for that run only: the next `apply` without it regenerates from the file. Use the file for anything durable.
+- Unknown keys, harnesses, tiers and efforts are errors that name the offending path.
+- Not in v0.1: per-harness, per-role overrides. A tier remap covers the cases found so far.
+
+## 5. Adapter interface
+
+An adapter is one module exporting a plain object (documented in `src/adapters/index.js`):
+
+| Member | Purpose |
+|---|---|
+| `id`, `title` | Identifier (tier table, overrides, `--harness`, `--<id>-home`) and display name |
+| `homeEnv`, `homeDirName` | The harness's own home variable (or `null`) and its folder under the user's home |
+| `agentExtension` | An agent file is `<role><agentExtension>` |
+| `roleKeys` | Role front matter keys it accepts as `<id>-<key>` |
+| `locations({ scope, home, project, agentsSkillsDir })` | Returns `{ agentsDir, skillsDir }` for user or project scope |
+| `render({ role, model, effort })` | The file text; `model` and `effort` are `null` when not to be written |
+| `isGenerated(text, roleName)` | True only for a file this kit generated for exactly that role |
+
+**Adding a harness** (Antigravity, Hermes Agent): one module, one line in the registry, one entry in `tiers/defaults.json`. The CLI flag `--<id>-home`, validation, planning, stale removal and uninstall follow from the registry. Verify the harness's file format and locations against its documentation or a real run first, and record the source in section 9.
+
+Formats generated in v0.1:
+
+- **Claude Code** `<role>.md`: YAML front matter `name`, `description`, `model`, `effort`, `tools`, `disallowedTools`; then the marker as an HTML comment; then the instructions.
+- **Codex** `<role>.toml`: marker as a comment on line 1; `name`, `description`, `model`, `model_reasoning_effort`, `developer_instructions` (a literal multi-line string, or an escaped basic string when the text contains `'''`).
+- **Copilot** `<role>.agent.md`: front matter `name`, `description`, and `model` only when the user pinned one; marker; instructions. No effort, no tools.
+
+Files are written with LF line endings and no byte-order mark.
+
+## 6. Scope and locations
+
+`--scope user` (default) installs for the person; `--scope project` installs into a repository so the roles travel with it and appear in whichever harness opens it. Project files are meant to be committed.
+
+| | User scope: agents | User scope: skills | Project scope: agents | Project scope: skills |
+|---|---|---|---|---|
+| Claude Code | `~/.claude/agents/` | `~/.claude/skills/` | `.claude/agents/` | `.claude/skills/` |
+| Codex | `~/.codex/agents/` | `~/.agents/skills/` | `.codex/agents/` | `.agents/skills/` |
+| Copilot | `~/.copilot/agents/` | `~/.agents/skills/` | `.github/agents/` | `.agents/skills/` |
+
+- Harnesses that share a skills folder get one installation there; the plan names all its users.
+- Home resolution per harness: `--<id>-home`, then `--home` (or `AGENT_ROUTING_KIT_HOME`), then the harness's own variable (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`), then the real home. **`--home` deliberately outranks the harness variables** and also relocates `~/.agents/skills` and the default override file, so a run pointed at a scratch home cannot reach the real one. Tests rely on this.
+- When a project agent and a user agent share a name, harnesses disagree: Claude Code uses the project's; Copilot CLI uses the personal one. Codex: not established. Installing both scopes is harmless because the content is the same unless the user's overrides differ.
+
+## 7. Safety rules (invariants)
+
+These carry over from the Windows-only predecessor and are enforced in `src/ownership.js`. A test must fail when one is removed.
+
+1. **Plan-only by default.** `plan` changes nothing. `uninstall` changes nothing without `--apply`. Only `apply` and `uninstall --apply` write.
+2. **Exact marker, own name.** A generated agent file carries `GENERATED by agent-routing-kit from roles/<role>.md - edit the source, not this file`, naming its own role: line 1 of a Codex file (as a `#` comment), or the first line after the front matter of a Markdown file (as an HTML comment). Anything else is foreign, including a hand-written file that quotes the marker elsewhere, and a copy of a generated file saved under another name (its marker names a different role).
+3. **Foreign files are never overwritten or removed.** They are reported as "left alone".
+4. **Own files are regenerated.** Hand edits to a generated file are overwritten on the next apply; the marker says so. Edit the source or the overrides.
+5. **Stale files are removed.** A generated file whose role no longer exists in the source, and an installed skill that no longer exists, are removed. Consequence: one source per scope. `--source` *replaces* the built-in roles and skills; applying from two sources in turn makes each remove the other's files.
+6. **Skills: links and copies are recognised separately.** The kit's link is a symbolic link or junction pointing at the folder of the same name inside the current skills source. The kit's copy is a real folder containing `.agent-routing-kit.json` that names the folder's own skill. Removing a link never follows it; only the kit's own copies are deleted recursively.
+7. **Shared folders.** `uninstall --harness codex` keeps the skills in a folder that an unselected harness also uses.
+8. **Re-check before change.** The executor re-checks ownership immediately before each overwrite or removal; a failure in one change does not stop the others, and the run exits 1.
+9. The kit creates folders as needed and never removes a folder it did not install, even when empty.
+
+## 8. Skills: link or copy
+
+`--skills auto | link | copy`, default `auto`:
+
+- **Link** where it is sound: a symbolic link on macOS and Linux; on Windows a **directory junction**, which needs no administrator rights or Developer Mode (a Windows symbolic link needs one of them). Node creates both through `fs.symlinkSync(source, target, 'junction')`. Edits to the source are live.
+- **Copy** in three cases, each stated in the output: (a) project scope, always: a link holds a path on one machine and does not travel with the repository; (b) the kit is running from a package-manager cache (`npx`, `dlx`), which may be deleted and would leave links dangling; (c) creating the link fails (a junction needs a local NTFS target), in `auto` mode only. With `--skills link` a failure is an error instead.
+- A copy is brought up to date by the next `apply`, exactly like the agent files. Switching mode converts the kit's own link to a copy or back.
+- A link whose source folder has moved is no longer recognised and is left alone; remove it by hand.
+
+## 9. Verified behaviour and sources
+
+Read on 27 November 2026; none of the pages shows a last-updated date.
+
+| Claim | Source |
+|---|---|
+| Claude Code agents in `~/.claude/agents/` and `.claude/agents/`; fields `name`, `description`, `model` (aliases, a full ID or `inherit`), `effort` (low to max), `tools`, `disallowedTools`; a per-call model outranks the file; project outranks user on a name clash | `code.claude.com/docs/en/sub-agents` |
+| Claude Code skills in `~/.claude/skills/<skill>/SKILL.md` and `.claude/skills/<skill>/SKILL.md` | `code.claude.com/docs/en/skills` |
+| Codex custom agents in `~/.codex/agents/` and `.codex/agents/`; required `name`, `description`, `developer_instructions`; optional `model`, `model_reasoning_effort` | `developers.openai.com/codex/subagents` (redirects to `learn.chatgpt.com/docs/agent-configuration/subagents`) |
+| Codex skills in `$HOME/.agents/skills` and `.agents/skills` from the working folder up to the repository root; symlinked skill folders are followed | `developers.openai.com/codex/skills` (redirects to `learn.chatgpt.com/docs/build-skills`) |
+| Copilot CLI agents in `~/.copilot/agents/` and `.github/agents/`, as `.agent.md`; the personal agent wins a name clash | `docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/create-custom-agents-for-cli` |
+| Copilot agent front matter `name`, `description`, `tools`, `model`; an unset model "inherits the default model"; tool aliases `execute`, `read`, `edit`, `search`, `agent`, `web`, `todo` | `docs.github.com/en/copilot/reference/custom-agents-configuration` |
+| Copilot skills in `.github/skills`, `.claude/skills`, `.agents/skills`, and personal `~/.copilot/skills`, `~/.agents/skills`; "supported locations depend on the surface" | `docs.github.com/en/copilot/concepts/agents/about-agent-skills` |
+| Copilot lists the generated user-scope roles as spawnable when no model is pinned | A real run with the predecessor's output, same file format |
+
+## 10. Rejected alternatives
+
+- **Model IDs in role sources** (the predecessor's `claude-model`, `codex-model` keys): every model release would touch every role, and a user without access to a model would have to edit the package.
+- **A YAML or TOML dependency** for sources and overrides: the restricted front matter and JSON need none, and the tool stays installable with `npx` and no dependency tree.
+- **A state file listing installed files**, instead of markers: state can drift from the disk or be lost, and then the tool either orphans or wrongly deletes. The marker makes each file self-describing.
+- **The marker as a comment inside the front matter**: uniform with TOML, but it relies on every harness's front matter parser accepting comments. The HTML comment after the front matter is proven in all three.
+- **Always copy skills**: robust and uniform, but the repository's principle is to link where the platform allows, and a link keeps a checkout's edits live. Copy remains automatic where a link is unsound.
+- **Windows symbolic links**: need Developer Mode or elevation. Junctions do not.
+- **One fixed override location on every system** (`~/.agent-routing-kit.json`): simpler to document, but it adds a dotfile to the home folder and ignores each platform's convention. `~/Library/Application Support` on macOS was rejected in favour of `~/.config`, where command-line tools and dotfile managers expect it.
+- **Installing only for harnesses detected on the machine**: detection by folder is unreliable. v0.1 acts on all three unless `--harness` narrows it.
+- **Mapping Claude tool names to Copilot tool aliases**: the aliases are documented but untested here, so roles restrict tools in Claude Code only.
+
+## 11. Open questions
+
+1. **Codex and the session tier.** The Codex documentation read on 27 November 2026 says an omitted `model` resolves as "an explicit spawn value, then the matching `[agents]` default, then the parent's value", which means leaving the model out inherits the session's model unless the user set an `[agents]` default. The built-in table still uses `"session": "@top"`, as the predecessor did, because that guarantees a capable reviewer whatever the `[agents]` default is. Switching to `null` is one line in `tiers/defaults.json`; it needs a real run and the owner's decision.
+2. **Copilot in VS Code at project scope.** `.github/agents/*.agent.md` is documented for the Copilot CLI and repository agents; confirm by a real run that VS Code lists them, and that a pinned `model` name from one surface is accepted by the other.
+3. **Project-scope skill duplication in Copilot.** Copilot reads both `.claude/skills` and `.agents/skills`, so a project installed for all three harnesses shows it each skill twice. Confirm whether Copilot de-duplicates by name; if not, consider installing project skills for Claude Code only when Copilot is not selected, or a single location.
+4. **Codex name clashes** between `~/.codex/agents/` and `.codex/agents/`: precedence not established.
+5. **`~/.codex/skills`** was described as deprecated but still loaded; the current skills page does not mention it. The kit never writes there.
+6. **`CLAUDE_CONFIG_DIR` and `COPILOT_HOME`** are honoured as the predecessor honoured `CODEX_HOME` and `COPILOT_HOME`; the pages read do not name them. Confirm, or drop them.
+7. **Copilot tool restrictions** (`copilot-tools` mapped to the documented aliases) once tested.
+8. **Homes that do not exist.** v0.1 creates `~/.codex/agents` and the rest even for a harness the user never installed. Should the default skip a harness whose home folder is absent?
