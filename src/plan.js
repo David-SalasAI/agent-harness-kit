@@ -10,7 +10,8 @@ import path from 'node:path';
 import { matchesManifest, sourceManifest } from './files.js';
 import { NAME_PATTERN, toLf } from './format.js';
 import {
-  SKILL_MARKER_FILE, agentFileState, inspect, isInside, realPath, samePath, skillState, stagingDirFor, stagingItemState,
+  SKILL_MARKER_FILE, STAGING_LOCK_NAME, agentFileState, inspect, isInside, lstatOrNull, realPath, samePath, skillState,
+  stagingDirFor, stagingItemState,
 } from './ownership.js';
 import { resolveEffort, resolveModel } from './tiers.js';
 
@@ -18,9 +19,21 @@ export const CHANGE_OPS = ['write', 'link', 'copy', 'remove'];
 
 const MODIFIED = 'modified since installed; left alone (rerun with --force to replace or remove it)';
 
+/**
+ * True when something is at `file`, false only when nothing is (ENOENT). Any other error stops the run: a skills source
+ * that cannot be read must not look empty, or the plan would remove every installed skill as no longer existing.
+ */
+function sourceHas(file) {
+  const stat = inspect(file);
+  if (stat !== undefined) return stat !== null;
+  let code = 'unknown error';
+  try { lstatOrNull(file); } catch (error) { code = error?.code ?? error?.message; }
+  throw new Error(`${file}: the skills source could not be read (${code}); nothing was planned, because it would otherwise look absent and its installed skills would be removed`);
+}
+
 /** Skill folders in the source: every folder holding a SKILL.md. A link at the top of the source is an error. */
 export function listSkills(sourceSkillsDir) {
-  if (!fs.existsSync(sourceSkillsDir)) return [];
+  if (!sourceHas(sourceSkillsDir)) return [];
   const entries = fs.readdirSync(sourceSkillsDir, { withFileTypes: true });
   for (const entry of entries) {
     if (entry.isSymbolicLink()) {
@@ -29,7 +42,7 @@ export function listSkills(sourceSkillsDir) {
   }
   return entries
     .filter((entry) => entry.isDirectory() && NAME_PATTERN.test(entry.name)
-      && fs.existsSync(path.join(sourceSkillsDir, entry.name, 'SKILL.md')))
+      && sourceHas(path.join(sourceSkillsDir, entry.name, 'SKILL.md')))
     .map((entry) => entry.name)
     .sort();
 }
@@ -129,8 +142,10 @@ function planSkills(ctx, actions) {
       } else if (state === 'our-link') actions.push({ ...action, op: 'ok' });
       else actions.push({ ...action, op: 'link', fallback: ctx.skillsMode === 'auto', detail: [action.detail, forced(state)].filter(Boolean).join('; ') });
     }
-    if (!fs.existsSync(dir)) continue;
-    for (const name of fs.readdirSync(dir).sort()) {
+    // Installed skills that are no longer in the source; the staging folder below is planned even when the skills
+    // folder is gone, because an interrupted run can leave items there after the folder was removed.
+    const present = fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
+    for (const name of present) {
       if (skills.includes(name)) continue;
       const target = path.join(dir, name);
       const state = skillState(target, ctx.sourceSkillsDir);
@@ -156,6 +171,7 @@ function planStaging(ctx, staging, harnesses, actions) {
   const stat = inspect(staging);
   if (!stat?.isDirectory() || stat.isSymbolicLink()) return;
   for (const name of fs.readdirSync(staging).sort()) {
+    if (name === STAGING_LOCK_NAME) continue; // a run in progress, or one that ended abruptly: the executor handles it
     const file = path.join(staging, name);
     const state = stagingItemState(file);
     const action = { kind: 'staging', harnesses, name, path: file };

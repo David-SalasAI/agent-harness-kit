@@ -1,6 +1,7 @@
 // Behaviour tests. Every run uses a scratch home under the system temp folder and an empty environment, so the real
 // harness homes are never read or written.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +12,9 @@ import { executePlan } from '../src/apply.js';
 import { prepare, run } from '../src/cli.js';
 import { hashFile, walk } from '../src/files.js';
 import { quoted } from '../src/format.js';
-import { agentFileState, removeLink, skillState, stagingDirFor, STAGING_DIR_NAME } from '../src/ownership.js';
+import {
+  agentFileState, realPath, removeLink, skillState, stagingDirFor, STAGING_DIR_NAME, STAGING_LOCK_NAME,
+} from '../src/ownership.js';
 import { resolvePaths } from '../src/paths.js';
 import { isEphemeralSource } from '../src/plan.js';
 import { parseRole } from '../src/roles.js';
@@ -784,26 +787,96 @@ test('a failed rename aside leaves the original copy, its marker and every file 
   }
 });
 
+/**
+ * Records, until restored, every rename source, every link created and every file copied: `renamed` (sources),
+ * `prepared` (link paths and copy destinations). Calls go through unchanged.
+ */
+function spyMoves(t) {
+  const calls = { renamed: [], prepared: [] };
+  const { renameSync, symlinkSync, copyFileSync } = fs;
+  t.mock.method(fs, 'renameSync', (from, to) => { calls.renamed.push(from); return renameSync.call(fs, from, to); });
+  t.mock.method(fs, 'symlinkSync', (target, link, type) => { calls.prepared.push(link); return symlinkSync.call(fs, target, link, type); });
+  t.mock.method(fs, 'copyFileSync', (from, to, mode) => { calls.prepared.push(to); return copyFileSync.call(fs, from, to, mode); });
+  return calls;
+}
+
+/** Asserts that `target` was never moved and nothing was prepared for it in its staging folder. */
+function assertUntouched(calls, target, label) {
+  assert.ok(!calls.renamed.some((from) => from === target), `${label}: ${target} was renamed`);
+  const staging = stagingDirFor(path.dirname(target));
+  assert.deepEqual(calls.prepared.filter((item) => item.startsWith(staging + path.sep)), [], `${label}: something was prepared for it`);
+}
+
+test('a rename that a briefly open file blocks on Windows is retried, not reported', { skip: process.platform !== 'win32' && 'the retry applies to Windows only' }, (t) => {
+  const { home, source, copy, staging } = installedCopy(t);
+  const planned = planOnly(home, 'apply', { source });
+  const rename = fs.renameSync;
+  let refused = 0;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    // A scanner holds a file in the copy for the first two attempts.
+    if (from === copy && refused < 2) { refused += 1; throw fsError('EPERM'); }
+    return rename.call(fs, from, to);
+  });
+  const results = executePlan(planned.actions, planned.ctx);
+  t.mock.restoreAll();
+  assert.equal(refused, 2);
+  assert.equal(resultFor(results, copy).done, 'copied');
+  assert.equal(read(copy, 'SKILL.md'), 'Changed.\n');
+  assert.ok(!fs.existsSync(staging));
+});
+
 test('a failure while moving the new item into place puts the original back', (t) => {
   const { home, source, copy, original, sourceSkills, staging } = installedCopy(t);
   const rename = fs.renameSync;
+  const symlink = fs.symlinkSync;
   for (const [command, skills] of SWAPS.filter(([command]) => command === 'apply')) {
     const planned = planOnly(home, command, { source, skills });
-    const moved = [];
-    const mock = t.mock.method(fs, 'renameSync', (from, to) => {
-      moved.push(from);
+    const prepared = [];
+    t.mock.method(fs, 'renameSync', (from, to) => {
+      if (/\.new-[0-9a-f]{12}$/.test(from)) prepared.push(from);
       if (to === copy && /\.new-[0-9a-f]{12}$/.test(from)) throw fsError('EACCES');
       return rename.call(fs, from, to);
     });
+    // A new link is created directly at the target, after a trial link in the staging folder.
+    t.mock.method(fs, 'symlinkSync', (target, link, type) => {
+      if (/\.new-[0-9a-f]{12}$/.test(link)) prepared.push(link);
+      if (link === copy) throw fsError('EACCES');
+      return symlink.call(fs, target, link, type);
+    });
     const results = executePlan(planned.actions, planned.ctx);
-    mock.mock.restore();
+    t.mock.restoreAll();
     assert.match(resultFor(results, copy).error, /EACCES/, skills);
     assert.deepEqual(snapshot(copy), original, skills);
     assert.equal(skillState(copy, sourceSkills), 'our-copy', skills);
     assert.ok(!fs.existsSync(staging), `${skills}: the new item was discarded and the old one put back`);
     // The new item was prepared in the staging folder beside the skills folder, never inside it.
-    assert.ok(moved.some((from) => path.dirname(from) === staging && /\.new-/.test(from)), skills);
+    assert.ok(prepared.some((item) => path.dirname(item) === staging), skills);
     assert.equal(path.dirname(staging), path.dirname(path.dirname(copy)));
+  }
+});
+
+test('something that appears at the target during a replacement is never overwritten', (t) => {
+  // On Windows a folder or junction renamed onto a regular file silently replaces it; elsewhere a symbolic link does.
+  for (const [command, skills] of SWAPS.filter(([command]) => command === 'apply')) {
+    const { home, source, copy, original, staging } = installedCopy(t);
+    const planned = planOnly(home, command, { source, skills });
+    const rename = fs.renameSync;
+    let backup;
+    t.mock.method(fs, 'renameSync', (from, to) => {
+      rename.call(fs, from, to);
+      if (from === copy && /\.old-[0-9a-f]{12}$/.test(to)) {
+        backup = to;
+        fs.writeFileSync(copy, 'Appeared.\n');
+      }
+    });
+    const results = executePlan(planned.actions, planned.ctx);
+    t.mock.restoreAll();
+    const { error } = resultFor(results, copy);
+    assert.match(error, /EEXIST/, skills);
+    assert.match(error, /could not be put back \(EEXIST\) and is kept at .+\.old-[0-9a-f]{12}$/, skills);
+    assert.equal(read(copy), 'Appeared.\n', `${skills}: the file that appeared is intact`);
+    assert.deepEqual(snapshot(backup), original, `${skills}: the original is kept whole in the staging folder`);
+    assert.deepEqual(fs.readdirSync(staging), [path.basename(backup)], `${skills}: the new item was discarded`);
   }
 });
 
@@ -851,9 +924,15 @@ test('an item that changes after it was moved aside is put back, not replaced or
 test('a failed removal of the replaced copy leaves a recognised backup that a later run removes', (t) => {
   const { home, source, copy, staging } = installedCopy(t);
   const rm = fs.rmSync;
-  // The removal fails part-way, after some of the backup's files may already be gone.
+  // The removal fails part-way: the first entry of the backup is deleted and the next one fails, whatever order the
+  // file system lists them in, so the backup really is missing installed files when the next run plans.
+  const backupEntry = new RegExp(`${STAGING_DIR_NAME.replace(/[.-]/g, '\\$&')}[\\\\/]sample-skill\\.old-[0-9a-f]{12}[\\\\/][^\\\\/]+$`);
+  let removals = 0;
   const mock = t.mock.method(fs, 'rmSync', (target, options) => {
-    if (/\.old-[0-9a-f]{12}[\\/]references$/.test(target)) throw fsError('EBUSY');
+    if (target.startsWith(staging) && backupEntry.test(target) && path.basename(target) !== '.agent-routing-kit.json') {
+      removals += 1;
+      if (removals === 2) throw fsError('EBUSY');
+    }
     return rm.call(fs, target, options);
   });
   const applied = cli(home, ['apply', '--source', source]);
@@ -866,6 +945,11 @@ test('a failed removal of the replaced copy leaves a recognised backup that a la
   assert.equal(left.length, 1);
   assert.match(left[0], /^sample-skill\.old-[0-9a-f]{12}$/);
   assert.ok(fs.existsSync(path.join(staging, left[0], '.agent-routing-kit.json')), 'the marker is removed last');
+  const backup = path.join(staging, left[0]);
+  const installed = Object.keys(JSON.parse(read(backup, '.agent-routing-kit.json')).files);
+  const missing = installed.filter((file) => !fs.existsSync(path.join(backup, file)));
+  assert.equal(removals, 2);
+  assert.ok(missing.length > 0 && missing.length < installed.length, `some installed files are gone, not all: ${missing}`);
 
   const planned = cli(home, ['plan', '--source', source]);
   const leftover = planned.actions.find((candidate) => candidate.kind === 'staging');
@@ -926,9 +1010,13 @@ test('the executor re-check before a link holds, with or without --force', (t) =
     fs.rmSync(skill, { recursive: true });
     write(path.join(skill, 'SKILL.md'), 'Mine.\n');
     planned.ctx.force = force;
+    const calls = spyMoves(t);
     const results = executePlan(planned.actions, planned.ctx);
+    t.mock.restoreAll();
     assert.match(resultFor(results, skill).error, /no longer this kit's/, `force ${force}`);
     assert.deepEqual(snapshot(skill), { 'SKILL.md': 'Mine.\n' }, `force ${force}`);
+    // The foreign folder is refused before anything is prepared, and never moved, not even aside and back.
+    assertUntouched(calls, skill, `force ${force}`);
     fs.rmSync(skill, { recursive: true });
   }
 });
@@ -960,11 +1048,65 @@ test('--force at the executor never extends to foreign items', (t) => {
     planned = planOnly(home, command, { source, skills: 'copy', force: true });
     removeLink(linked);
     write(path.join(linked, 'SKILL.md'), 'Mine.\n');
+    const calls = spyMoves(t);
     results = executePlan(planned.actions, { ...planned.ctx, force: true });
+    t.mock.restoreAll();
     assert.match(resultFor(results, linked).error, /no longer this kit's/, command);
     assert.deepEqual(snapshot(linked), { 'SKILL.md': 'Mine.\n' }, command);
+    assertUntouched(calls, linked, command);
     fs.rmSync(linked, { recursive: true });
   }
+});
+
+test('an item foreign at plan time and at run time is never moved, even by an action that names it', (t) => {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  const skill = path.join(home, '.claude', 'skills', 'sample-skill');
+  write(path.join(skill, 'SKILL.md'), 'Mine.\n');
+  for (const [command, skills, op] of [['apply', 'copy', 'copy'], ['apply', 'link', 'link'], ['uninstall', 'copy', 'remove']]) {
+    for (const force of [false, true]) {
+      const label = `${op}, force ${force}`;
+      const planned = planOnly(home, command, { source, skills, force });
+      const listed = planned.actions.find((action) => action.path === skill);
+      assert.ok(!listed || listed.op === 'skip', `${label}: the planner leaves it alone`);
+      // An action naming the foreign folder anyway, as a stale or hand-made plan could.
+      const action = {
+        op, kind: 'skill', harnesses: ['claude'], name: 'sample-skill', path: skill,
+        source: path.join(source, 'skills', 'sample-skill'), fallback: false, detail: 'hand-made',
+      };
+      const calls = spyMoves(t);
+      const results = executePlan([action], { ...planned.ctx, force });
+      t.mock.restoreAll();
+      assert.match(resultFor(results, skill).error, /no longer this kit's/, label);
+      assert.deepEqual(snapshot(skill), { 'SKILL.md': 'Mine.\n' }, label);
+      assertUntouched(calls, skill, label);
+      assert.ok(!fs.existsSync(path.join(home, '.claude', STAGING_DIR_NAME)), `${label}: no staging folder is left`);
+    }
+  }
+});
+
+test('an item that becomes foreign while the new copy is being prepared is never moved', (t) => {
+  const { home, source, copy, sourceSkills, staging } = installedCopy(t);
+  const planned = planOnly(home, 'apply', { source });
+  assert.equal(planned.actions.find((action) => action.path === copy).op, 'copy');
+  const calls = spyMoves(t);
+  const copyFile = fs.copyFileSync; // the spy: still records each copy
+  let tampered = false;
+  // After the executor's first check has passed, the installed copy's marker is changed to name another tool.
+  t.mock.method(fs, 'copyFileSync', (from, to, mode) => {
+    if (!tampered && to.startsWith(staging + path.sep)) {
+      tampered = true;
+      fs.writeFileSync(path.join(copy, '.agent-routing-kit.json'), JSON.stringify({ generatedBy: 'another-tool', skill: 'sample-skill', files: {} }));
+    }
+    return copyFile.call(fs, from, to, mode);
+  });
+  const results = executePlan(planned.actions, planned.ctx);
+  t.mock.restoreAll();
+  assert.ok(tampered);
+  assert.match(resultFor(results, copy).error, /no longer this kit's/);
+  assert.ok(!calls.renamed.includes(copy), 'checked again before the move, not only after it');
+  assert.equal(skillState(copy, sourceSkills), 'foreign');
+  assert.ok(!fs.existsSync(staging), 'the prepared copy was discarded');
 });
 
 test('removing a copy unlinks the links inside it before any recursive removal', (t) => {
@@ -1122,4 +1264,216 @@ test('uninstall proceeds with a warning when the override file is malformed', (t
   let text = '';
   run(['uninstall', '--home', home], { env: {}, osHome: home, cwd: home, stdout: (chunk) => { text += chunk; }, stderr: () => {} });
   assert.match(text, /\n {2}warning .+not valid JSON/);
+});
+
+test('an item that vanishes after it was moved aside is reported plainly, and nothing takes its place', (t) => {
+  for (const [command, skills] of SWAPS) {
+    const label = `${command} ${skills}`;
+    const { home, source, copy, staging } = installedCopy(t);
+    const planned = planOnly(home, command, { source, skills });
+    const rename = fs.renameSync;
+    t.mock.method(fs, 'renameSync', (from, to) => {
+      rename.call(fs, from, to);
+      if (from === copy && /\.old-[0-9a-f]{12}$/.test(to)) fs.rmSync(to, { recursive: true });
+    });
+    const results = executePlan(planned.actions, planned.ctx);
+    t.mock.restoreAll();
+    const { error } = resultFor(results, copy);
+    // Gone from where it was moved counts as no longer the kit's: nothing is moved into its place.
+    assert.match(error, /no longer this kit's/, label);
+    assert.match(error, /the previous installation, moved aside to .+\.old-[0-9a-f]{12}, has since vanished, so it could not be put back$/, label);
+    assert.doesNotMatch(error, /kept at/, label);
+    assert.equal(fs.lstatSync(copy, { throwIfNoEntry: false }), undefined, label);
+    assert.ok(!fs.existsSync(staging), `${label}: the new item was discarded`);
+  }
+});
+
+test('a run holding the staging lock stops another run, which changes nothing', (t) => {
+  const { home, source, copy, original, staging } = installedCopy(t);
+  fs.mkdirSync(staging);
+  const lock = path.join(staging, STAGING_LOCK_NAME);
+  const held = JSON.stringify({ pid: process.pid, host: os.hostname(), started: '2026-01-01T00:00:00.000Z' });
+  fs.writeFileSync(lock, held);
+  for (const args of [['apply'], ['uninstall', '--apply']]) {
+    const blocked = cli(home, [...args, '--source', source]);
+    assert.equal(blocked.code, 1, args[0]);
+    assert.ok(blocked.err.includes(`another run of agent-routing-kit is changing the skills that use ${staging} (process ${process.pid}, started 2026-01-01T00:00:00.000Z); nothing was changed. Wait for it to finish, then rerun. If no run is active, delete ${lock}`), blocked.err);
+    assert.deepEqual(snapshot(copy), original, args[0]);
+    assert.equal(read(lock), held, `${args[0]}: the other run's lock is kept`);
+  }
+  // Older than the stale limit, but its process is still running: still held.
+  const old = new Date(Date.now() - 11 * 60 * 1000);
+  fs.utimesSync(lock, old, old);
+  assert.equal(cli(home, ['apply', '--source', source]).code, 1);
+  assert.deepEqual(snapshot(copy), original);
+  // A plan only reads: it needs no lock and does not report the lock as a leftover.
+  const planned = cli(home, ['plan', '--source', source]);
+  assert.equal(planned.code, 0, planned.err);
+  assert.deepEqual(planned.actions.filter((action) => action.kind === 'staging'), []);
+});
+
+test('a second run during a replacement is stopped before it can remove the first run\'s staged items', (t) => {
+  const { home, source, copy, staging } = installedCopy(t);
+  const planned = planOnly(home, 'apply', { source, harness: ['claude'] });
+  const rename = fs.renameSync;
+  let second;
+  t.mock.method(fs, 'renameSync', (from, to) => {
+    rename.call(fs, from, to);
+    // The first run has just moved the installed copy aside; a second run plans and applies now, and would otherwise
+    // take the moved-aside copy and the prepared new one for leftovers and remove them.
+    if (!second && from === copy) second = cli(home, ['apply', '--source', source, '--harness', 'claude']);
+  });
+  const results = executePlan(planned.actions, planned.ctx);
+  t.mock.restoreAll();
+  assert.equal(second.code, 1);
+  assert.match(second.err, /another run of agent-routing-kit is changing the skills/);
+  assert.equal(resultFor(results, copy).done, 'copied');
+  assert.equal(read(copy, 'SKILL.md'), 'Changed.\n');
+  assert.ok(!fs.existsSync(staging), 'the first run released its lock and removed the empty staging folder');
+});
+
+test('a stale lock is removed and reported; a recent one is respected', (t) => {
+  const { home, source, copy, original, staging } = installedCopy(t);
+  fs.mkdirSync(staging);
+  const lock = path.join(staging, STAGING_LOCK_NAME);
+  const ended = spawnSync(process.execPath, ['-e', '']).pid;
+  fs.writeFileSync(lock, JSON.stringify({ pid: ended, host: os.hostname(), started: '2026-01-01T00:00:00.000Z' }));
+  // Its process has ended, but the lock is recent, so it is not taken as stale.
+  assert.equal(cli(home, ['apply', '--source', source]).code, 1);
+  assert.deepEqual(snapshot(copy), original);
+  const old = new Date(Date.now() - 11 * 60 * 1000);
+  fs.utimesSync(lock, old, old);
+  const applied = cli(home, ['apply', '--source', source]);
+  assert.equal(applied.code, 0, applied.err);
+  const { notes } = JSON.parse(applied.out);
+  assert.deepEqual(notes, [`removed a stale lock left by a run that is no longer active (process ${ended}, started 2026-01-01T00:00:00.000Z): ${lock}`]);
+  assert.equal(read(copy, 'SKILL.md'), 'Changed.\n');
+  assert.ok(!fs.existsSync(staging), 'the run released its own lock and removed the empty staging folder');
+});
+
+test('a staging folder that cannot be created names the write access the kit needs', (t) => {
+  const { home, source, copy, original, staging } = installedCopy(t);
+  const mkdir = fs.mkdirSync;
+  t.mock.method(fs, 'mkdirSync', (dir, options) => {
+    if (dir === staging) throw fsError('EACCES');
+    return mkdir.call(fs, dir, options);
+  });
+  const applied = cli(home, ['apply', '--source', source, '--harness', 'claude']);
+  t.mock.restoreAll();
+  assert.equal(applied.code, 1);
+  const { error } = applied.actions.find((action) => action.path === copy);
+  assert.ok(error.includes(`could not create the kit's staging folder ${staging} (EACCES): the kit needs write access to ${path.join(home, '.claude')}, the folder that holds the skills folder`), error);
+  assert.deepEqual(snapshot(copy), original);
+});
+
+test('leftovers are found and removed even when the skills folder itself is gone', (t) => {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  assert.equal(cli(home, ['apply', '--source', source]).code, 0);
+  assert.equal(cli(home, ['uninstall', '--apply', '--source', source]).code, 0);
+  const skills = path.join(home, '.claude', 'skills');
+  fs.rmdirSync(skills);
+  const staging = path.join(home, '.claude', STAGING_DIR_NAME);
+  const left = path.join(staging, 'sample-skill.new-a1b2c3d4e5f6');
+  write(path.join(left, 'SKILL.md'), 'Partial.\n');
+  const planned = cli(home, ['uninstall', '--source', source]);
+  assert.deepEqual(planned.actions.filter((action) => action.kind === 'staging').map((action) => [action.op, action.path]), [['remove', left]]);
+  const removed = cli(home, ['uninstall', '--apply', '--source', source]);
+  assert.equal(removed.code, 0, removed.err);
+  assert.ok(!fs.existsSync(staging));
+  assert.ok(!fs.existsSync(skills), 'the skills folder is not recreated');
+});
+
+test('a skills source that cannot be read stops the run instead of looking empty', (t) => {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  assert.equal(cli(home, ['apply', '--source', source]).code, 0);
+  const copy = path.join(home, '.claude', 'skills', 'sample-skill');
+  const sourceSkills = path.join(source, 'skills');
+  const lstat = fs.lstatSync;
+  for (const unreadable of [sourceSkills, path.join(sourceSkills, 'sample-skill', 'SKILL.md')]) {
+    t.mock.method(fs, 'lstatSync', (target, options) => {
+      if (target === unreadable) throw fsError('EACCES');
+      return lstat.call(fs, target, options);
+    });
+    const planned = cli(home, ['plan', '--source', source]);
+    const applied = cli(home, ['apply', '--source', source]);
+    t.mock.restoreAll();
+    for (const result of [planned, applied]) {
+      assert.equal(result.code, 1, unreadable);
+      assert.ok(result.err.includes(`${unreadable}: the skills source could not be read (EACCES); nothing was planned`), result.err);
+    }
+    assert.equal(skillState(copy, sourceSkills), 'our-copy', `${unreadable}: the installed copy is kept`);
+  }
+});
+
+test('when the skills folder is a link, its staging folder sits beside the folder it points to', (t) => {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  const real = path.join(root, 'elsewhere', 'skills');
+  fs.mkdirSync(real, { recursive: true });
+  const claudeSkills = path.join(home, '.claude', 'skills');
+  fs.symlinkSync(real, claudeSkills, 'junction');
+  const expected = path.join(realPath(path.dirname(real)), STAGING_DIR_NAME);
+  assert.equal(stagingDirFor(claudeSkills), expected);
+  assert.equal(cli(home, ['apply', '--source', source, '--harness', 'claude']).code, 0);
+  write(path.join(source, 'skills', 'sample-skill', 'SKILL.md'), 'Changed.\n');
+  const calls = spyMoves(t);
+  const applied = cli(home, ['apply', '--source', source, '--harness', 'claude']);
+  t.mock.restoreAll();
+  assert.equal(applied.code, 0, applied.err);
+  assert.equal(read(real, 'sample-skill', 'SKILL.md'), 'Changed.\n');
+  assert.ok(calls.prepared.length > 0 && calls.prepared.every((item) => item.startsWith(expected + path.sep)), calls.prepared.join('\n'));
+  assert.ok(!fs.existsSync(path.join(home, '.claude', STAGING_DIR_NAME)));
+});
+
+test('a staging folder that is a link is refused, and nothing is created through it', (t) => {
+  const { root, home, source, copy, original, staging } = installedCopy(t);
+  const elsewhere = path.join(root, 'elsewhere');
+  fs.mkdirSync(elsewhere);
+  fs.symlinkSync(elsewhere, staging, 'junction');
+  const applied = cli(home, ['apply', '--source', source, '--harness', 'claude']);
+  assert.equal(applied.code, 1);
+  assert.match(applied.actions.find((action) => action.path === copy).error, /staging folder is not a plain folder/);
+  assert.deepEqual(fs.readdirSync(elsewhere), []);
+  assert.deepEqual(snapshot(copy), original);
+});
+
+test('the planner never looks for leftovers through a staging folder that is a link', (t) => {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  assert.equal(cli(home, ['apply', '--source', source]).code, 0);
+  const elsewhere = path.join(root, 'elsewhere');
+  const item = path.join(elsewhere, 'sample-skill.new-a1b2c3d4e5f6');
+  write(path.join(item, 'SKILL.md'), 'Keep.\n');
+  fs.symlinkSync(elsewhere, path.join(home, '.claude', STAGING_DIR_NAME), 'junction');
+  const planned = cli(home, ['plan', '--source', source]);
+  assert.deepEqual(planned.actions.filter((action) => action.kind === 'staging'), []);
+  assert.equal(cli(home, ['apply', '--source', source]).code, 0);
+  assert.equal(read(item, 'SKILL.md'), 'Keep.\n', 'nothing behind the link was removed');
+});
+
+test('the executor removes a leftover copy edited after planning only with --force', (t) => {
+  const { root, home } = sandbox(t);
+  const source = makeSource(root, ['runner']);
+  assert.equal(cli(home, ['apply', '--source', source]).code, 0);
+  const copy = path.join(home, '.claude', 'skills', 'sample-skill');
+  const staging = path.join(home, '.claude', STAGING_DIR_NAME);
+  const old = path.join(staging, 'sample-skill.old-a1b2c3d4e5f6');
+  fs.mkdirSync(staging);
+  fs.cpSync(copy, old, { recursive: true });
+  for (const force of [false, true]) {
+    const planned = planOnly(home, 'apply', { source });
+    assert.equal(planned.actions.find((action) => action.path === old)?.op, 'remove', `force ${force}`);
+    write(path.join(old, 'mine.md'), 'Mine.\n');
+    const result = resultFor(executePlan(planned.actions, { ...planned.ctx, force }), old);
+    if (force) {
+      assert.equal(result.done, 'removed');
+      assert.ok(!fs.existsSync(staging));
+    } else {
+      assert.match(result.error, /modified since it was planned/);
+      assert.equal(read(old, 'mine.md'), 'Mine.\n');
+      fs.rmSync(path.join(old, 'mine.md'));
+    }
+  }
 });
