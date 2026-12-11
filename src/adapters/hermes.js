@@ -2,7 +2,7 @@
 // global delegation model applies to every child. Per-task routes need the official `advanced-delegation` plugin, which
 // reads named routes from `delegation.backends.model_map.options` in config.yaml.
 //
-// The kit never edits config.yaml. It writes ONE file it owns, <hermes home>/routing.agent-routing-kit.yaml, holding the
+// The kit never edits config.yaml. It writes ONE file it owns, <hermes home>/routing.agent-harness-kit.yaml, holding the
 // settings to merge by hand: the shared skills folder as `skills.external_dirs` (so the kit writes nothing into the
 // curator-managed <hermes home>/skills) and one route per role. Hermes has no include mechanism for user config (checked
 // in v0.22.5), so the file is not loaded by Hermes itself. The adapter is therefore a "bundle" adapter: one file for all
@@ -153,7 +153,7 @@ export default {
     return lines.join('\n') + '\n';
   },
 
-  /** Only the bundle file itself: any other *.agent-routing-kit.yaml file (a user's copy, say) is foreign. */
+  /** Only the bundle file itself: any other *.agent-harness-kit.yaml file (a user's copy, say) is foreign. */
   isGenerated(text, roleName) {
     return roleName === BUNDLE_NAME && toLf(text).startsWith(`${MARKER}\n`);
   },

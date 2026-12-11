@@ -6,8 +6,8 @@
 //     ever written; anything else is an error here, not in the harness.
 //   - `model` accepts only `inherit`, `flash` or `pro`, and there is no effort field.
 //
-// Everything is installed as ONE plugin the kit owns: <home>/config/plugins/agent-routing-kit/ at user scope and
-// <project>/.agents/plugins/agent-routing-kit/ at project scope, holding plugin.json, agents/<role>.md and
+// Everything is installed as ONE plugin the kit owns: <home>/config/plugins/agent-harness-kit/ at user scope and
+// <project>/.agents/plugins/agent-harness-kit/ at project scope, holding plugin.json, agents/<role>.md and
 // skills/<skill>/. A live run (27 November 2026) showed plugins load in the desktop app and the VS Code extension, inside
 // and outside a project, while the shared ~/.agents/skills is read only in a project and its links are skipped. Skills in
 // the plugin are therefore always real copies, never links (skillsMode 'copy'), and nothing is written to
@@ -99,6 +99,7 @@ export default {
   installMarkers: ['antigravity', 'config'],
   agentExtension: '.md',
   roleKeys: ['tools'],
+  globalInstructions: { file: 'AGENTS.md', mode: 'symlink' },
   // Antigravity skips linked skill folders, so the kit always copies into the plugin, whatever --skills says.
   skillsMode: 'copy',
   skillsModeReason: 'copied, not linked: Antigravity does not load linked skills',

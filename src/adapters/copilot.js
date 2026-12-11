@@ -11,6 +11,7 @@ export default {
   homeDirName: '.copilot',
   agentExtension: '.agent.md',
   roleKeys: [],
+  globalInstructions: { file: 'copilot-instructions.md', mode: 'symlink' },
 
   locations({ scope, home, project, agentsSkillsDir }) {
     if (scope === 'project') {

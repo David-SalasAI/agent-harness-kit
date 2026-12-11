@@ -9,6 +9,7 @@ export default {
   homeDirName: '.claude',
   agentExtension: '.md',
   roleKeys: ['tools', 'disallowed-tools'],
+  globalInstructions: { file: 'CLAUDE.md', mode: 'claude-import' },
 
   locations({ scope, home, project }) {
     const base = scope === 'project' ? path.join(project, '.claude') : home;

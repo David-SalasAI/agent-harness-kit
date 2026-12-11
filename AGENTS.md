@@ -1,10 +1,10 @@
-# agent-routing-kit repository instructions
+# agent-harness-kit repository instructions
 
 This file is the canonical instruction set for AI agents and contributors. `CLAUDE.md` imports it; nothing points back.
 
 ## Purpose
 
-agent-routing-kit generates, from one role source and one tier table, each AI coding harness's native subagent files and skills, so that delegated work runs on the best-value model and effort. See the [README](README.md). The design is recorded in [docs/DESIGN.md](docs/DESIGN.md) and is the reference for later changes; update it together with the code.
+agent-harness-kit generates, from one role source and one tier table, each AI coding harness's native subagent files and skills, so that delegated work runs on the best-value model and effort. See the [README](README.md). The design is recorded in [docs/DESIGN.md](docs/DESIGN.md) and is the reference for later changes; update it together with the code.
 
 ## Layout
 
@@ -12,14 +12,15 @@ agent-routing-kit generates, from one role source and one tier table, each AI co
 |---|---|
 | `roles/<name>.md` | Role sources: restricted front matter (`name`, `description`, `tier`, `effort`, `<harness>-<key>`) and the instructions |
 | `tiers/defaults.json` | The only place model IDs live: tier and effort mappings per harness |
-| `skills/<name>/SKILL.md` | Skills installed into every harness; whatever is here gets installed. Today: `agent-delegation`, `engineering-handoffs`, `research-and-documents`; keep each description short (Antigravity's customization budget) |
+| `skills/<name>/SKILL.md` | Skills installed into every harness; whatever is here gets installed (`agent-delegation`, `engineering-handoffs`, `research-and-documents`, `youtube-transcript`); keep each description short (Antigravity's customization budget) |
 | `src/adapters/` | One module per harness (Claude Code, Codex, Copilot, Antigravity, Hermes Agent), plus the registry and the adapter interface (`index.js`) |
 | `src/ownership.js` | The safety rules: what the kit may overwrite or remove, including leftovers in its staging folder |
 | `src/roles.js`, `src/tiers.js`, `src/paths.js` | Parsing and validation of roles, settings, locations and overrides |
 | `src/files.js`, `src/errors.js` | Walking folders without following links, SHA-256 manifests of skill copies; the usage error type |
-| `src/plan.js`, `src/apply.js`, `src/cli.js` | Planner (changes nothing), executor, command line |
-| `bin/agent-routing-kit.js` | The executable |
-| `test/` | `node:test` behaviour tests (`kit.test.js` core and original harnesses, `adapters.test.js` Antigravity and Hermes); run `npm test` |
+| `src/instructions.js`, `src/doctor.js` | User-scope global instruction pointer sync (`@`-import for Claude, symlinks for Codex/Copilot/Antigravity) and read-only `doctor` diagnostics |
+| `src/plan.js`, `src/apply.js`, `src/cli.js` | Planner (changes nothing), executor, command line (`plan`, `apply`, `uninstall`, `doctor`) |
+| `bin/agent-harness-kit.js` | The executable |
+| `test/` | `node:test` behaviour tests (`kit.test.js`, `adapters.test.js`, `instructions-doctor.test.js`); run `npm test` |
 | `.github/workflows/test.yml` | CI: `npm test` on Linux, macOS and Windows with Node.js 22, 24 and 26 |
 | `docs/DESIGN.md` | Decisions, invariants, interfaces, verified sources, open questions |
 

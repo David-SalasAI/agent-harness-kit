@@ -20,6 +20,7 @@ export default {
   homeDirName: '.codex',
   agentExtension: '.toml',
   roleKeys: [],
+  globalInstructions: { file: 'AGENTS.md', mode: 'symlink' },
 
   locations({ scope, home, project, agentsSkillsDir }) {
     if (scope === 'project') {

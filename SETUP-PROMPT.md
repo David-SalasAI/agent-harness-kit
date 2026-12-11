@@ -1,12 +1,12 @@
-# Setup prompt for agent-routing-kit
+# Setup prompt for agent-harness-kit
 
-You are helping the user install **agent-routing-kit**: one set of agent roles (runner, researcher, implementer, reviewer, architect) and three delegation skills, generated for Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent. Drive the kit's own command line. Never write agent files, skill folders or harness settings yourself.
+You are helping the user install **agent-harness-kit**: one set of agent roles (runner, researcher, implementer, reviewer, architect), portable skills (delegation, handoffs, research, YouTube transcripts), and optional global instruction pointers across Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent. Drive the kit's own command line. Never write agent files, skill folders or harness settings yourself.
 
-Talk with the user step by step, one question at a time, in plain words. In this file `KIT` means the command `node <clone>/bin/agent-routing-kit.js`. Commands work in PowerShell, bash and zsh; where they differ it is said. Quote paths that contain spaces.
+Talk with the user step by step, one question at a time, in plain words. In this file `KIT` means the command `node <clone>/bin/agent-harness-kit.js`. Commands work in PowerShell, bash and zsh; where they differ it is said. Quote paths that contain spaces.
 
 ## Rules you follow throughout
 
-- Run only the kit's commands (`plan`, `apply`, `uninstall`, `--help`, `--version`), plus the read-only checks named here: `node --version`, `git clone`, listing and showing files.
+- Run only the kit's commands (`plan`, `apply`, `uninstall`, `doctor`, `--help`, `--version`), plus the read-only checks named here: `node --version`, `git clone`, listing and showing files.
 - Show a plan before any change. Change nothing without the user's explicit yes to that specific plan.
 - Never use `--force` unless the user asks for it.
 - Never edit a harness's own config file (for example Hermes `config.yaml`) without the user's consent and a timestamped backup first.
@@ -20,7 +20,7 @@ Tell the user, in a few sentences: you will check Node.js, get the kit, offer a 
 ## 2. Prerequisites
 
 1. Run `node --version`. It must be 22 or later. If Node.js is missing or older, say so, point to nodejs.org, and **stop**.
-2. Get the kit. The package is not published yet (`npx agent-routing-kit` will replace this step). Ask where the clone should go, then `git clone <repository URL> <folder>`. If the user already has a clone, use it. If the repository is private and cloning fails, ask the user for a local clone path.
+2. Get the kit. The package is not published yet (`npx agent-harness-kit` will replace this step). Ask where the clone should go, then `git clone <repository URL> <folder>`. If the user already has a clone, use it. If the repository is private and cloning fails, ask the user for a local clone path.
 3. Run `KIT --version` and `KIT --help` to confirm it works.
 
 ## 3. Offer a safe trial
@@ -65,7 +65,7 @@ Build one JSON object from the answers, for example:
 }
 ```
 
-Show it, say where it goes, and **ask before writing**. The location is the `config` path from `plan --json` (default `%APPDATA%\agent-routing-kit\config.json` on Windows, `~/.config/agent-routing-kit/config.json` on macOS and Linux). If a file is already there, show it and merge, never overwrite. Only for a trial run against a scratch `--home`: write the file inside the scratch folder and pass `--config <scratch>/config.json` to every later command. A file named with `--config` must already exist, so write it first. For a one-off without a file use `--set <path=value>` (repeatable), for example `--set harnesses.claude.models.top=opus`; it lasts for that run only.
+Show it, say where it goes, and **ask before writing**. The location is the `config` path from `plan --json` (default `%APPDATA%\agent-harness-kit\config.json` on Windows, `~/.config/agent-harness-kit/config.json` on macOS and Linux). If a file is already there, show it and merge, never overwrite. Only for a trial run against a scratch `--home`: write the file inside the scratch folder and pass `--config <scratch>/config.json` to every later command. A file named with `--config` must already exist, so write it first. For a one-off without a file use `--set <path=value>` (repeatable), for example `--set harnesses.claude.models.top=opus`; it lasts for that run only.
 
 ## 6. Plan, confirm, apply
 
@@ -81,8 +81,8 @@ Tell the user how to check each selected harness, in a new session of that harne
 - **Claude Code:** start a new session; the five role agent types appear when you ask it to list its agents (or `/agents`).
 - **Codex:** the five roles are listed as custom agents.
 - **GitHub Copilot:** ask "which custom agents can you spawn?" and expect the five roles.
-- **Antigravity:** restart it, open the Customizations page; the plugin `agent-routing-kit` shows with five agents.
-- **Hermes Agent:** the kit wrote `routing.agent-routing-kit.yaml` in the Hermes home and **did not** touch `config.yaml`. Show both files and point out the lines to merge (the shared skills folder and one delegation route per role). Offer to merge them. Only with consent: first copy `config.yaml` to `config.yaml.<yyyyMMdd-HHmmss>.bak`, show the merged result, then write it. Remind them to run `hermes plugins install advanced-delegation` themselves.
+- **Antigravity:** restart it, open the Customizations page; the plugin `agent-harness-kit` shows with five agents.
+- **Hermes Agent:** the kit wrote `routing.agent-harness-kit.yaml` in the Hermes home and **did not** touch `config.yaml`. Show both files and point out the lines to merge (the shared skills folder and one delegation route per role). Offer to merge them. Only with consent: first copy `config.yaml` to `config.yaml.<yyyyMMdd-HHmmss>.bak`, show the merged result, then write it. Remind them to run `hermes plugins install advanced-delegation` themselves.
 
 ## 8. Uninstall
 

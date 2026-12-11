@@ -1,4 +1,4 @@
-// The command line: plan | apply | uninstall. `run` takes its environment as arguments so tests never touch real homes.
+// The command line: plan | apply | uninstall | doctor. `run` takes its environment as arguments so tests never touch real homes.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { adapters as allAdapters } from './adapters/index.js';
 import { executePlan } from './apply.js';
+import { renderDoctor, runDoctor } from './doctor.js';
 import { UsageError } from './errors.js';
+import { resolveInstructionsSource } from './instructions.js';
 import { givenLocation, parseSetFlags, readConfig, resolvePaths } from './paths.js';
 import { CHANGE_OPS, buildPlan, isEphemeralSource } from './plan.js';
 import { loadRoles } from './roles.js';
@@ -14,12 +16,13 @@ import { loadDefaults, mergeSettings } from './tiers.js';
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-const help = (platform) => `agent-routing-kit - one set of agent roles, routed to the best-value model and effort in each AI coding harness
+const help = (platform) => `agent-harness-kit - one source for subagent roles, skills, global instruction pointers and diagnostics
 
 Usage
-  agent-routing-kit plan       [options]   show what apply would change; changes nothing
-  agent-routing-kit apply      [options]   generate the agent files and install the skills
-  agent-routing-kit uninstall  [options]   show what would be removed; add --apply to remove it
+  agent-harness-kit plan       [options]   show what apply would change; changes nothing
+  agent-harness-kit apply      [options]   generate the agent files, link skills and sync global instruction pointers
+  agent-harness-kit uninstall  [options]   show what would be removed; add --apply to remove it
+  agent-harness-kit doctor     [options]   audit pointers, token budgets, Antigravity cap and repo loops (read-only)
 
 Options
   --harness <ids>           harnesses to act on, comma-separated: ${allAdapters.map((a) => a.id).join(', ')}
@@ -27,26 +30,31 @@ Options
   --scope <user|project>    user (default): the harness homes under your home folder; project: the repository
   --project <dir>           the project root for --scope project (default: the current folder)
   --skills <auto|link|copy> how skills are installed (default: auto - link from a stable source, otherwise copy)
+  --instructions <file>     global instructions file to link/@-import at user scope (default: <source>/global/AGENTS.md if present)
+  --replace-copies          back up existing foreign regular instruction files (.bak-*) and replace with pointers
+  --repo-roots <dirs>       comma-separated (or repeatable) workspace roots for doctor loop/bloat checks
   --force                   also replace or remove skill copies modified since installed. It acts only on the kit's
                             own copy folders, including anything you added inside them; never on other files or folders
-  --config <file>           the override file (default: see docs/DESIGN.md; also AGENT_ROUTING_KIT_CONFIG)
+  --config <file>           the override file (default: see docs/DESIGN.md; also AGENT_HARNESS_KIT_CONFIG)
   --set <path=value>        override one setting for this run, repeatable, for example
                             --set harnesses.claude.models.top=opus  --set roles.implementer.tier=top
-  --source <dir>            a folder with your own roles/ and skills/ instead of the built-in ones
-  --home <dir>              use this folder instead of your home folder (also AGENT_ROUTING_KIT_HOME)
+  --source <dir>            a folder with your own roles/, skills/ and optional global/AGENTS.md instead of the built-in ones
+  --home <dir>              use this folder instead of your home folder (also AGENT_HARNESS_KIT_HOME)
 ${allAdapters.map((a) => `  --${a.id}-home <dir>`.padEnd(28) + `${a.title} home (default: ${a.defaultHomeHint?.(platform) ?? `~/${a.homeDirName}`}${a.homeEnv ? `, or ${a.homeEnv}` : ''})`).join('\n')}
   --agents-skills-dir <dir> the skills folder shared by several harnesses (default: ~/.agents/skills)
   --json                    print the result as JSON
   --help, --version
 
-Nothing is overwritten or removed unless this kit generated it, and an edited skill copy only with --force.
+Nothing is overwritten or removed unless this kit generated it (or --replace-copies backs up a regular instruction file first).
 An explicit model or effort instruction in your prompt always wins over the generated agent files.
 `;
 
 function parse(argv) {
   const options = {
     harness: { type: 'string', multiple: true }, scope: { type: 'string' }, project: { type: 'string' },
-    skills: { type: 'string' }, config: { type: 'string' }, set: { type: 'string', multiple: true },
+    skills: { type: 'string' }, instructions: { type: 'string' }, 'replace-copies': { type: 'boolean' },
+    'repo-roots': { type: 'string', multiple: true },
+    config: { type: 'string' }, set: { type: 'string', multiple: true },
     source: { type: 'string' }, home: { type: 'string' }, 'agents-skills-dir': { type: 'string' },
     apply: { type: 'boolean' }, force: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean' }, version: { type: 'boolean' },
   };
@@ -78,6 +86,18 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
   const paths = resolvePaths({ options, env, platform, osHome, cwd, adapters: allAdapters });
   const source = givenLocation(options.source, '--source');
   const sourceRoot = source !== undefined ? path.resolve(cwd, source) : PACKAGE_ROOT;
+  const instructionsArg = givenLocation(options.instructions, '--instructions');
+  if (scope === 'project' && instructionsArg !== undefined) {
+    throw new UsageError('--instructions supports user scope only (in a project, keep AGENTS.md at the repository root)');
+  }
+  let instructionsInfo = null;
+  if (scope === 'user') {
+    try {
+      instructionsInfo = resolveInstructionsSource(sourceRoot, instructionsArg, cwd, { requiredForMissing: command !== 'uninstall' });
+    } catch (error) {
+      throw new UsageError(error.message);
+    }
+  }
 
   // At user scope without --harness, a harness whose home folder does not exist is taken as not installed and skipped.
   // A harness with installMarkers also needs one of those folders inside a home that no override named.
@@ -135,6 +155,9 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
   }
   const ctx = {
     adapters, allAdapters, notInstalled, roles, settings, locations, skillsMode, copyReason,
+    homes: paths.homes,
+    instructionsSource: instructionsInfo?.path ?? null,
+    replaceCopies: options['replace-copies'] === true,
     sourceSkillsDir: path.join(sourceRoot, 'skills'), uninstall: command === 'uninstall', force: options.force === true,
   };
   const skipped = notInstalled.map((id) => ({
@@ -146,24 +169,30 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
   })));
   const harnesses = allAdapters.map((adapter) => ({
     id: adapter.id, title: adapter.title, home: paths.homes[adapter.id],
-    status: adapters.includes(adapter) ? "selected" : notInstalled.includes(adapter.id) ? "not-installed" : userOnly.includes(adapter) ? "user-scope-only" : "not-selected",
+    status: adapters.includes(adapter) ? 'selected' : notInstalled.includes(adapter.id) ? 'not-installed' : userOnly.includes(adapter) ? 'user-scope-only' : 'not-selected',
   }));
-  return { ctx, paths, scope, sourceRoot, warnings, harnesses, configFound: config !== null, actions: [...skipped, ...buildPlan(ctx)] };
+  return {
+    ctx, paths, scope, sourceRoot, instructionsSource: ctx.instructionsSource, warnings, harnesses,
+    configFound: config !== null, actions: [...skipped, ...buildPlan(ctx)],
+  };
 }
 
 function render(run, results, applied, command) {
   const lines = [];
   const outcome = new Map((results ?? []).map((result) => [result.action, result]));
-  lines.push(`agent-routing-kit ${command}${applied ? '' : ' (plan only: nothing is changed)'}`);
+  lines.push(`agent-harness-kit ${command}${applied ? '' : ' (plan only: nothing is changed)'}`);
   lines.push(`  source  ${run.sourceRoot}`);
   lines.push(`  scope   ${run.scope}${run.scope === 'project' ? ` (${run.paths.project})` : ''}`);
+  if (run.instructionsSource) lines.push(`  global  ${run.instructionsSource}`);
   lines.push(`  config  ${run.paths.configPath}${run.configFound ? '' : run.warnings.length ? ' (not used: built-in defaults)' : ' (not found: built-in defaults)'}`);
   for (const warning of run.warnings) lines.push(`  warning ${warning}`);
   let heading;
   for (const action of run.actions) {
     const titles = action.harnesses.map((id) => allAdapters.find((adapter) => adapter.id === id).title).join(', ');
     const next = {
-      agent: `${titles} agents`, plugin: `${titles} plugin`, skill: `Skills for ${titles}`, staging: `Left over from an interrupted run (skills for ${titles})`, harness: 'Harnesses',
+      agent: `${titles} agents`, plugin: `${titles} plugin`, skill: `Skills for ${titles}`,
+      instructions: `Global instructions for ${titles}`,
+      staging: `Left over from an interrupted run (skills for ${titles})`, harness: 'Harnesses',
     }[action.kind];
     if (next !== heading) lines.push('', heading = next);
     const result = outcome.get(action);
@@ -175,7 +204,7 @@ function render(run, results, applied, command) {
   lines.push('', `Summary: ${CHANGE_OPS.map((op) => `${count(op)} ${op}`).join(', ')}, ${count('ok')} up to date, ${count('skip')} left alone`);
   const changes = run.actions.filter((action) => CHANGE_OPS.includes(action.op)).length;
   if (!applied && changes > 0) {
-    lines.push(`Nothing was changed. To make these changes run: agent-routing-kit ${command === 'uninstall' ? 'uninstall --apply' : 'apply'} (with the same options)`);
+    lines.push(`Nothing was changed. To make these changes run: agent-harness-kit ${command === 'uninstall' ? 'uninstall --apply' : 'apply'} (with the same options)`);
   }
   const failed = (results ?? []).filter((result) => result.error).length;
   if (failed) lines.push(`${failed} change(s) failed.`);
@@ -194,8 +223,16 @@ export function run(argv, io = {}) {
     }
     if (values.help || positionals.length === 0) { out(help(io.platform ?? process.platform)); return 0; }
     const [command, ...extra] = positionals;
-    if (!['plan', 'apply', 'uninstall'].includes(command) || extra.length) {
-      throw new UsageError(`expected one command: plan, apply or uninstall (got "${positionals.join(' ')}")`);
+    if (!['plan', 'apply', 'uninstall', 'doctor'].includes(command) || extra.length) {
+      throw new UsageError(`expected one command: plan, apply, uninstall or doctor (got "${positionals.join(' ')}")`);
+    }
+    if (command === 'doctor') {
+      const report = runDoctor({
+        options: values, env: io.env ?? process.env, cwd: io.cwd ?? process.cwd(),
+        platform: io.platform ?? process.platform, osHome: io.osHome ?? os.homedir(), packageRoot: PACKAGE_ROOT,
+      });
+      out(values.json ? JSON.stringify(report, null, 2) + '\n' : renderDoctor(report));
+      return report.ok ? 0 : 1;
     }
     if (values.apply && command === 'plan') throw new UsageError('plan never changes anything; use the apply command');
     const applied = command === 'apply' || (command === 'uninstall' && values.apply === true);
@@ -209,6 +246,7 @@ export function run(argv, io = {}) {
       const outcome = new Map((results ?? []).map((result) => [result.action, result]));
       out(JSON.stringify({
         command, applied, scope: prepared.scope, source: prepared.sourceRoot,
+        instructions: prepared.instructionsSource,
         config: prepared.paths.configPath, configFound: prepared.configFound, warnings: prepared.warnings,
         harnesses: prepared.harnesses,
         actions: prepared.actions.map((action) => ({
@@ -222,8 +260,8 @@ export function run(argv, io = {}) {
     }
     return results?.some((result) => result.error) ? 1 : 0;
   } catch (error) {
-    err(`agent-routing-kit: ${error.message}\n`);
-    if (error instanceof UsageError) { err('Run agent-routing-kit --help for usage.\n'); return 2; }
+    err(`agent-harness-kit: ${error.message}\n`);
+    if (error instanceof UsageError) { err('Run agent-harness-kit --help for usage.\n'); return 2; }
     return 1;
   }
 }

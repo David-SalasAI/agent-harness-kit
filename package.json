@@ -1,11 +1,11 @@
 {
-  "name": "agent-routing-kit",
-  "version": "0.1.0",
-  "description": "One set of agent roles, routed to the best-value model and effort in each AI coding harness.",
+  "name": "agent-harness-kit",
+  "version": "0.2.0",
+  "description": "One source for subagent roles, skills, global instruction pointers, and harness diagnostics across AI coding harnesses.",
   "license": "MIT",
   "type": "module",
   "bin": {
-    "agent-routing-kit": "bin/agent-routing-kit.js"
+    "agent-harness-kit": "bin/agent-harness-kit.js"
   },
   "exports": "./src/index.js",
   "files": [
@@ -25,10 +25,12 @@
   "keywords": [
     "ai",
     "agents",
+    "harness",
     "subagents",
     "claude-code",
     "codex",
     "copilot",
+    "antigravity",
     "model-routing"
   ]
 }

@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { matchesManifest, sourceManifest } from './files.js';
 import { KIT, NAME_PATTERN, toLf } from './format.js';
+import { planInstructions } from './instructions.js';
 import {
   PLUGIN_MANIFEST, SKILL_MARKER_FILE, STAGING_LOCK_NAME, agentFileState, inspect, isInside, lockHolder, lstatOrNull,
   pluginBlock, pluginManifestState, realPath, samePath, skillState, stagingDirFor, stagingItemState,
@@ -350,6 +351,7 @@ export function buildPlan(ctx) {
   const blocked = planPluginManifests(ctx, actions);
   planAgents(ctx, actions, blocked);
   planSkills(ctx, actions, blocked);
+  planInstructions(ctx, actions);
   planPluginContents(ctx, actions, blocked);
   return actions;
 }
