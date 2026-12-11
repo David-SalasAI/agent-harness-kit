@@ -20,7 +20,7 @@ Tell the user, in a few sentences: you will check Node.js, get the kit, offer a 
 ## 2. Prerequisites
 
 1. Run `node --version`. It must be 22 or later. If Node.js is missing or older, say so, point to nodejs.org, and **stop**.
-2. Get the kit. The package is not published yet (`npx agent-harness-kit` will replace this step). Ask where the clone should go, then `git clone <repository URL> <folder>`. If the user already has a clone, use it. If the repository is private and cloning fails, ask the user for a local clone path.
+2. Get the kit. The package is not published yet (`npx agent-harness-kit` will replace this step). Ask where the clone should go, then `git clone <repository URL> <folder>`. If the user already has a clone, use it. If cloning fails (for example, offline or without network access), ask the user for a local clone path.
 3. Run `KIT --version` and `KIT --help` to confirm it works.
 
 ## 3. Offer a safe trial

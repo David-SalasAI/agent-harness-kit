@@ -46,7 +46,7 @@ Paste this line into any AI coding harness that can run shell commands, and answ
 Read and follow SETUP-PROMPT.md from <repository URL or local clone path>
 ```
 
-[SETUP-PROMPT.md](SETUP-PROMPT.md) makes the agent check Node.js, get the kit, offer a trial in a scratch folder, detect your harnesses, ask about models, show a plan and apply it only after your yes. It drives the same command line described under Usage and writes nothing itself. While the repository is private, the agent needs access to it, so a local clone is the reliable route: clone it, then give the agent the path to the clone.
+[SETUP-PROMPT.md](SETUP-PROMPT.md) makes the agent check Node.js, get the kit, offer a trial in a scratch folder, detect your harnesses, ask about models, show a plan and apply it only after your yes. It drives the same command line described under Usage and writes nothing itself.
 
 ## Usage
 
