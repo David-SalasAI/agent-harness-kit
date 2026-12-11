@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { assertPlainSourceEntry, hashFile, walk } from './files.js';
 import { KIT, SKILL_MARKER_FILE } from './format.js';
+import { executeInstruction } from './instructions.js';
 import {
   PLUGIN_MANIFEST, STAGING_LOCK_NAME, agentFileState, inspect, lockHolder, pluginBlock, pluginManifestState, removeItem, samePath, skillState,
   stagingDirFor, stagingItemState,
@@ -354,6 +355,7 @@ function executeOne(action, ctx) {
     return 'wrote';
   }
   if (action.kind === 'staging') return removeStaged(action, ctx);
+  if (action.kind === 'instructions') return executeInstruction(action, ctx);
   return executeSkill(action, ctx);
 }
 

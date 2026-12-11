@@ -18,7 +18,7 @@ export function givenLocation(value, what) {
 /**
  * Resolves every location from the options, then the environment, then the defaults.
  *
- * --home (or AGENT_ROUTING_KIT_HOME) relocates everything derived from the user's home folder, and then outranks the
+ * --home (or AGENT_HARNESS_KIT_HOME) relocates everything derived from the user's home folder, and then outranks the
  * harnesses' own environment variables, so a run pointed at a scratch home can never reach the real one.
  * Precedence per harness home: --<id>-home, then --home, then the harness's own variable, then the real home.
  * Every location flag and variable that is set must be non-empty (see givenLocation), whether or not it is used, except a
@@ -31,7 +31,7 @@ export function resolvePaths({ options, env, platform, osHome, cwd, adapters }) 
   const variable = (name) => givenLocation(env[name], `the environment variable ${name}`);
 
   const homeFlag = flag('home');
-  const homeVariable = variable('AGENT_ROUTING_KIT_HOME');
+  const homeVariable = variable('AGENT_HARNESS_KIT_HOME');
   const givenHome = homeFlag ?? homeVariable;
   const home = givenHome !== undefined ? abs(givenHome) : osHome;
 
@@ -58,7 +58,7 @@ export function resolvePaths({ options, env, platform, osHome, cwd, adapters }) 
   const project = abs(flag('project') ?? '.');
 
   const configFlag = flag('config');
-  const configVariable = variable('AGENT_ROUTING_KIT_CONFIG');
+  const configVariable = variable('AGENT_HARNESS_KIT_CONFIG');
   let configPath;
   let configRequired = true;
   if (configFlag !== undefined) configPath = abs(configFlag);

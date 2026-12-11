@@ -13,6 +13,7 @@
 //   render({ role, model, effort }) -> file text; model and effort are null when not to be written
 //   isGenerated(text, roleName) -> true only for a file this kit generated for exactly that role
 // Optional:
+//   globalInstructions { file, mode } where file is relative to the harness home and mode is 'symlink' or 'claude-import'
 //   installMarkers  folders inside the home, one of which must exist for the harness to count as installed when the home
 //                   was not named by --<id>-home (Antigravity: ~/.gemini alone is also Gemini CLI's home)
 //   skillsMode      'copy': the harness loads only real skill folders, so its skills folder always gets copies, whatever
