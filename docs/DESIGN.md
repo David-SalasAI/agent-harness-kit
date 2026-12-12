@@ -78,7 +78,7 @@ override file ───────┼─► settings + roles ─► plan ──
 | | light | mid | top | session | efforts |
 |---|---|---|---|---|---|
 | `claude` | haiku | sonnet | fable | `inherit` | low, medium, high as written |
-| `codex` | gpt-6-luna | gpt-6.2-sol | gpt-6.2-astra | `@top` | low, medium, high as written |
+| `codex` | gpt-6-luna | gpt-6.2-sol | gpt-6.3-astra | `@top` | low, medium, high as written |
 | `copilot` | `gpt-6-luna` | `gpt-6.1-terra` | `claude-opus-5.5` | `null` (no `model` line: the agent inherits) | `null` (no effort field written) |
 | `antigravity` | `flash` | `flash` | `pro` | `inherit` | `null` (no effort field) |
 | `hermes` | `google/gemini-3.8-flash` | `anthropic/claude-sonnet-5.5` | `anthropic/claude-fable-5.2` | `null` (no route: the child inherits) | low, medium, high as written |

@@ -5,7 +5,7 @@
       "efforts": { "low": "low", "medium": "medium", "high": "high" }
     },
     "codex": {
-      "models": { "light": "gpt-6-luna", "mid": "gpt-6.2-sol", "top": "gpt-6.2-astra", "session": "@top" },
+      "models": { "light": "gpt-6-luna", "mid": "gpt-6.2-sol", "top": "gpt-6.3-astra", "session": "@top" },
       "efforts": { "low": "low", "medium": "medium", "high": "high" }
     },
     "copilot": {
