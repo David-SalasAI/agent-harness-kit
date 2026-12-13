@@ -526,6 +526,7 @@ test('Hermes: one kit-owned file with skills and one route per role, and no othe
   assert.match(text, /^          model: "google\/gemini-3\.8-flash"$/m);
   assert.match(text, /^          provider: "openrouter"$/m);
   assert.match(text, /^          reasoning_effort: "low"$/m);
+  assert.match(text, /^          reasoning_effort: "high"$/m, 'architect max effort resolves to @high for Hermes');
   assert.match(text, /^# {3}model: "anthropic\/claude-sonnet-5\.5"$/m, 'plugin-free fallback uses the mid tier');
   assert.match(text, /^# {3}reasoning_effort: "medium"$/m);
 
