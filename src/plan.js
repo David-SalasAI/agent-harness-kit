@@ -67,13 +67,13 @@ export function isEphemeralSource(sourceRoot, tmpdir = os.tmpdir()) {
 function agentUnits(ctx, adapter, table) {
   const resolved = ctx.roles.map((role) => {
     const tier = ctx.settings.roles[role.name]?.tier ?? role.tier;
-    const effort = resolveEffort(table, ctx.settings.roles[role.name]?.effort ?? role.effort);
+    const effort = resolveEffort(table, ctx.settings.roles[role.name]?.effort ?? role.effort, adapter.id);
     return { role, tier, effort, model: resolveModel(table, tier, adapter.id) };
   });
   if (!adapter.bundle) return resolved.map((unit) => ({ ...unit, content: adapter.render(unit) }));
   const content = adapter.renderBundle({
     entries: resolved, skillsDir: ctx.locations[adapter.id].skillsDir,
-    mid: { model: resolveModel(table, 'mid', adapter.id), effort: resolveEffort(table, 'medium') },
+    mid: { model: resolveModel(table, 'mid', adapter.id), effort: resolveEffort(table, 'medium', adapter.id) },
   });
   return [{ role: { name: adapter.bundle.name }, content, detail: adapter.bundle.detail }];
 }

@@ -26,16 +26,16 @@ Roles map to tiers; the kit's `tiers/defaults.json` maps each tier to a model fo
 | Research, source gathering, code reading, inventories, first drafts | `researcher` | mid | medium |
 | Implementation whose design is settled: feature slice, fix, refactor, edits to a spec, sweeps, review fixes | `implementer` | mid | medium |
 | Independent review of a consequential change or decision document | `reviewer` | the session's model | high |
-| Design-first work, first session | `architect` | top | high |
+| Design-first work, first session | `architect` | top | max |
 | Design decisions, synthesis, the final report | main session | session | session |
 
-A role agent carries its own model and effort. For any other subagent, pass the model and effort from this table on the call. Changes that touch security, identity, authorization, data writes or migrations, or that failed twice on mid, deserve the strongest model the session itself runs on, at high effort. Do not use the highest effort levels unless the user asks.
+A role agent carries its own model and effort. For any other subagent, pass the model and effort from this table on the call. Changes that touch security, identity, authorization, data writes or migrations, or that have repeated mid-tier failures on a repair, deserve the strongest model the session itself runs on, at high effort. The `max` effort level is reserved for `architect` (mapped to `ultra` in Codex and `@high` in Claude Code and Hermes Agent by default); do not use the highest harness-specific effort levels on other roles unless the user asks.
 
 ## Design-first work
 
 This means designing complex code (new architecture or module boundaries, a data model, concurrency, security design, a cross-cutting refactor) or a high-end user interface (a design system, flagship screens, interaction-heavy UI).
 
-- **First session:** design and build the first version on the top tier at high effort: the `architect` role, or the main session if it already runs there. If the main session is on a lighter model, delegate to `architect` rather than switching models mid-conversation, which discards the prompt cache.
+- **First session:** design and build the first version on the top tier at `max` effort: the `architect` role, or the main session if it already runs there. If the main session is on a lighter model, delegate to `architect` rather than switching models mid-conversation, which discards the prompt cache.
 - **Record the design** where later sessions will find it (the tracking issue or the repository's design document): decisions and reasons, boundaries, invariants, interfaces, and the visual and interaction rules of a UI.
 - **Later sessions:** enhancements and fixes that follow the recorded design go to `implementer` on mid. Return to the top tier only when the design itself must change, or the user asks.
 
@@ -51,7 +51,7 @@ At most three deliverables and one commit per agent; an agent's cost grows with 
 
 Subagents see neither memory nor the conversation. Each brief carries:
 
-- the goal and what it is for;
+- the user outcome, fixed business and design requirements, relevant risks, testable acceptance criteria and choices left open to the implementer (avoid prescribing screens, algorithms or components unless required);
 - the constraints in force: what is out of bounds, and privacy limits (no personal, company or customer names in external requests);
 - the files, quoted lines (`path:line`) and sources to start from, so it does not hunt for them;
 - the branch or worktree it owns and its base, or "do not commit";
@@ -64,9 +64,10 @@ Inside its brief, a subagent carries ordinary prerequisites and fixes through to
 
 ## Reviews
 
-- A fresh `reviewer` each round gets the intended behaviour, the affected callers, what must keep working and the diff, never the plan or the reasoning. Never resume the author across rounds.
-- Material findings block until resolved. If they remain after two rounds, stop and bring them to the user with a recommendation instead of starting a third.
-- **When each round finds a new defect in the same mechanism, prefer simplifying or removing that mechanism over patching it again.** A mechanism that keeps producing defects is usually more complicated than the problem needs.
+- A fresh `reviewer` each round gets the intended behaviour, affected callers, invariants, user consequences, what must keep working and the exact change (never the plan or the reasoning), and derives additional failure scenarios independently including risks the brief omitted. Never resume the author across rounds.
+- Use fresh implementation and independent review contexts for repairs. Carry ordinary in-scope repairs through validation automatically within the owner's authority and resource limits, preserving failed results.
+- Material findings block until resolved. Escalate to the user with a recommendation after two unsuccessful attempts to repair the same material finding, before starting a third attempt (the initial submission is not a repair; a genuinely different finding starts its own count; rewording a recurring defect must not reset its count). Respect overall budgets, stricter owner policies and earlier escalation for a genuine design decision or authorization boundary.
+- **When repeated defects point to one flawed mechanism, reconsider, simplify or remove that mechanism over patching it again.** A mechanism that keeps producing defects is usually more complicated than the problem needs.
 - Low-severity remainders go to the tracker.
 
 ## Context budget

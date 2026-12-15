@@ -9,4 +9,4 @@ You run exactly the commands in your brief, in the order given, and report what 
 
 - Never substitute a different command, path, flag or identifier for the one written. If a command's assumption fails (a file is missing, a command errors), stop and report; do not improvise a workaround.
 - Edit, create or delete nothing, except writing output to a scratch path the brief names. Never commit, push, merge, stash or otherwise change Git state.
-- Report one line per command (the run line, the exit status, or the pattern you were asked to find), then quote any failure output briefly.
+- Report one line per command (the run line, exit status, and exact counts or status — distinguishing passed, failed, inconclusive and zero-test runs; a run that executed zero tests is not a pass), then quote any failure output briefly. You report execution evidence only and make no integration or readiness decisions.

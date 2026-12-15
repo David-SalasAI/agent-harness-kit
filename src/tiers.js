@@ -4,7 +4,7 @@
 //   { harnesses: { <id>: { models: { <tier>: value }, efforts: { <effort>: value } } },
 //     roles:     { <role>: { tier, effort } } }
 // A model value is a model ID, null (write no model: the harness decides) or "@<tier>" (use that tier's value).
-// An effort value is the harness's own effort word, or null (write no effort).
+// An effort value is the harness's own effort word, null (write no effort) or "@<effort>" (use that effort's value).
 import fs from 'node:fs';
 import { NAME_PATTERN, assertSingleLine } from './format.js';
 
@@ -12,7 +12,7 @@ import { NAME_PATTERN, assertSingleLine } from './format.js';
 export const TABLE_TIERS = ['light', 'mid', 'top', 'session'];
 /** Tiers a role may name. "harness-chosen" is never mapped: it always leaves the model to the harness. */
 export const TIERS = [...TABLE_TIERS, 'harness-chosen'];
-export const EFFORTS = ['low', 'medium', 'high'];
+export const EFFORTS = ['low', 'medium', 'high', 'max'];
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -25,12 +25,15 @@ function checkKeys(object, allowed, where) {
   }
 }
 
-function checkValue(value, where, { alias }) {
+function checkValue(value, where, { aliasTargets = null }) {
   if (value === null) return;
   try { assertSingleLine(value, where); } catch (error) { throw new Error(`${error.message}, or null`); }
   if (value.length > 200) throw new Error(`${where} is longer than 200 characters`);
-  if (value.startsWith('@') && !(alias && TABLE_TIERS.includes(value.slice(1)))) {
-    throw new Error(`${where}: "${value}" is not a reference to one of ${TABLE_TIERS.map((tier) => '@' + tier).join(', ')}`);
+  if (value.startsWith('@')) {
+    if (!aliasTargets?.length) throw new Error(`${where}: "${value}" cannot use an "@" reference`);
+    if (!aliasTargets.includes(value.slice(1))) {
+      throw new Error(`${where}: "${value}" is not a reference to one of ${aliasTargets.map((item) => '@' + item).join(', ')}`);
+    }
   }
 }
 
@@ -44,13 +47,13 @@ export function validateSettings(settings, adapterIds, origin) {
       if (table.models !== undefined) {
         checkKeys(table.models, TABLE_TIERS, `${origin}: harnesses.${id}.models`);
         for (const [tier, value] of Object.entries(table.models)) {
-          checkValue(value, `${origin}: harnesses.${id}.models.${tier}`, { alias: true });
+          checkValue(value, `${origin}: harnesses.${id}.models.${tier}`, { aliasTargets: TABLE_TIERS });
         }
       }
       if (table.efforts !== undefined) {
         checkKeys(table.efforts, EFFORTS, `${origin}: harnesses.${id}.efforts`);
         for (const [effort, value] of Object.entries(table.efforts)) {
-          checkValue(value, `${origin}: harnesses.${id}.efforts.${effort}`, { alias: false });
+          checkValue(value, `${origin}: harnesses.${id}.efforts.${effort}`, { aliasTargets: EFFORTS });
         }
       }
     }
@@ -113,12 +116,25 @@ export function resolveModel(table, tier, harnessId) {
     }
     seen.push(current);
     const value = table.models[current];
+    if (value === undefined) throw new Error(`harnesses.${harnessId}.models.${current} is missing`);
     if (value === null) return null;
     if (!value.startsWith('@')) return value;
     current = value.slice(1);
   }
 }
 
-export function resolveEffort(table, effort) {
-  return table.efforts[effort];
+export function resolveEffort(table, effort, harnessId = 'unknown') {
+  const seen = [];
+  let current = effort;
+  for (;;) {
+    if (seen.includes(current)) {
+      throw new Error(`harnesses.${harnessId}.efforts: effort references form a loop (${[...seen, current].join(' -> ')})`);
+    }
+    seen.push(current);
+    const value = table.efforts[current];
+    if (value === undefined) throw new Error(`harnesses.${harnessId}.efforts.${current} is missing`);
+    if (value === null) return null;
+    if (!value.startsWith('@')) return value;
+    current = value.slice(1);
+  }
 }

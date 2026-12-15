@@ -73,15 +73,15 @@ override file ───────┼─► settings + roles ─► plan ──
 | `session` | The model of the session that delegates. Each harness table says how: its inherit keyword, `null` (leave it out), or a reference to another tier as the fallback |
 | `harness-chosen` | Never pinned, in any harness. Not present in tier tables |
 
-**Tier table** (`tiers/defaults.json`), one entry per harness: `models` maps `light`, `mid`, `top`, `session`; `efforts` maps `low`, `medium`, `high`. A model value is a model ID, `null` (write no model line: the harness decides), or `"@<tier>"` (use that tier's value; loops are rejected). An effort value is the harness's own word, or `null` (write no effort).
+**Tier table** (`tiers/defaults.json`), one entry per harness: `models` maps `light`, `mid`, `top`, `session`; `efforts` maps `low`, `medium`, `high`, `max`. A model value is a model ID, `null` (write no model line: the harness decides), or `"@<tier>"` (use that tier's value; loops are rejected). An effort value is the harness's own word, `null` (write no effort), or `"@<effort>"` (use that effort's value; loops are rejected).
 
 | | light | mid | top | session | efforts |
 |---|---|---|---|---|---|
-| `claude` | haiku | sonnet | fable | `inherit` | low, medium, high as written |
-| `codex` | gpt-6-luna | gpt-6.2-sol | gpt-6.3-astra | `@top` | low, medium, high as written |
+| `claude` | haiku | sonnet | fable | `inherit` | low, medium, high as written; max `@high` |
+| `codex` | gpt-6-luna | gpt-6.2-sol | gpt-6.3-astra | `@top` | low, medium, high as written; max `ultra` |
 | `copilot` | `gpt-6-luna` | `gpt-6.1-terra` | `claude-opus-5.5` | `null` (no `model` line: the agent inherits) | `null` (no effort field written) |
 | `antigravity` | `flash` | `flash` | `pro` | `inherit` | `null` (no effort field) |
-| `hermes` | `google/gemini-3.8-flash` | `anthropic/claude-sonnet-5.5` | `anthropic/claude-fable-5.2` | `null` (no route: the child inherits) | low, medium, high as written |
+| `hermes` | `google/gemini-3.8-flash` | `anthropic/claude-sonnet-5.5` | `anthropic/claude-fable-5.2` | `null` (no route: the child inherits) | low, medium, high as written; max `@high` |
 
 Antigravity accepts only `inherit`, `flash` and `pro`; the adapter rejects any other model value rather than let a misnamed model reach the harness. Hermes values are OpenRouter slugs (`vendor/model`, provider `openrouter`); `provider::model` selects another provider, for example `openai-codex::gpt-6.2-sol`. The slugs were taken on 27 November 2026 from Hermes Agent's own cached copy of the public OpenRouter curated catalog (fetched 2026-11-27T05:05Z): light is a fast, cheap model, mid a strong general model, top the entry that catalog marks recommended. They are defaults, not guarantees: users must check each slug against their own OpenRouter model list. `openrouter/auto` (the provider choosing the model) remains opt-in and untested, never a default.
 
@@ -99,9 +99,9 @@ Antigravity accepts only `inherit`, `flash` and `pro`; the adapter rejects any o
 
 So there are two ways to leave the model to the harness: a `null` in that harness's table (the session tier in Copilot's defaults; Copilot's Auto opt-in sets every tier to `null`), or the role tier `harness-chosen` (all harnesses). Model IDs appear only in this file and in users' overrides.
 
-**Efforts**: the kit's scale is `low`, `medium`, `high`. Harness-only levels (Claude Code `xhigh`, `max`; Codex `xhigh`, `max`, `ultra`) are reachable by remapping, for example `harnesses.claude.efforts.high = "xhigh"`. They are not on the kit's scale because the routing policy reserves them for an explicit user request.
+**Efforts**: the kit's scale is `low`, `medium`, `high`, `max`. `max` is used by `architect` and maps to `ultra` in Codex (`gpt-6.3-astra`) and `@high` in Claude Code and Hermes Agent by default. Other harness-only levels (Claude Code `xhigh`, `max`; Codex `xhigh`, `max`) are reachable by remapping, for example `harnesses.claude.efforts.high = "xhigh"`, and remain reserved for an explicit user request on other roles.
 
-**Built-in roles**: `runner` light/low, `researcher` mid/medium, `implementer` mid/medium, `reviewer` session/high, `architect` top/high.
+**Built-in roles**: `runner` light/low, `researcher` mid/medium, `implementer` mid/medium, `reviewer` session/high, `architect` top/max.
 
 **Model families are not adapters.** A family such as Kimi enters through the tier table of a harness that accepts other providers: the user maps a tier to that model's ID in the override file. An adapter exists per harness (a file format and a set of locations), never per model.
 
@@ -287,3 +287,4 @@ Read on 27 November 2026; none of the pages shows a last-updated date.
 13. **Billing as data.** Should the tier table carry a `billing` attribute (`subscription`, `metered`, `mixed`) per harness or per route? It would let the kit warn when a metered route maps a role to the top tier, and pick cheaper defaults for metered harnesses, including custom harnesses built on a model API. v0.1 documents billing (section 1 and the README) but does not model it.
 14. **Antigravity duplicate skills in a project.** In a project context Antigravity also reads `~/.agents/skills` (and the project's `.agents/skills`), skipping links. When those folders hold real copies of the kit's skills (`--skills copy`, or any project-scope install for Codex and Copilot), Antigravity may list each skill twice: once from the plugin and once from the shared folder. The kit does not work around this; it is a known limitation. Linked skills in `~/.agents/skills` (the default at user scope) do not cause it, because Antigravity skips them.
 15. **Antigravity and a plugin folder without a manifest.** It is unverified whether Antigravity tolerates a folder in `plugins/` that has no `plugin.json`, which the kit can leave behind: the plugin folder kept on uninstall while it holds the user's items, or an empty plugin folder after a manifest write failed on a first install. The built-in documentation calls `plugin.json` required; whether a folder without it is skipped silently, reported, or breaks the plugin list needs a live run.
+16. **Opt-in skill inheritance for custom `--source` directories (proposed, not implemented).** Today `--source` replaces all built-in roles, skills, and optional global instructions, which leaves custom copies of bundled skills prone to drift. See [docs/SKILL-INHERITANCE.md](SKILL-INHERITANCE.md) for the evaluated approaches, recommended opt-in `<source>/source.json` inheritance design (with explicit whole-skill overrides and `basedOn` drift detection in `doctor`), unresolved owner decisions, and implementation brief. Current `--source` replacement semantics remain unchanged until approved.

@@ -2,23 +2,23 @@
   "harnesses": {
     "claude": {
       "models": { "light": "haiku", "mid": "sonnet", "top": "fable", "session": "inherit" },
-      "efforts": { "low": "low", "medium": "medium", "high": "high" }
+      "efforts": { "low": "low", "medium": "medium", "high": "high", "max": "@high" }
     },
     "codex": {
       "models": { "light": "gpt-6-luna", "mid": "gpt-6.2-sol", "top": "gpt-6.3-astra", "session": "@top" },
-      "efforts": { "low": "low", "medium": "medium", "high": "high" }
+      "efforts": { "low": "low", "medium": "medium", "high": "high", "max": "ultra" }
     },
     "copilot": {
       "models": { "light": "gpt-6-luna", "mid": "gpt-6.1-terra", "top": "claude-opus-5.5", "session": null },
-      "efforts": { "low": null, "medium": null, "high": null }
+      "efforts": { "low": null, "medium": null, "high": null, "max": null }
     },
     "antigravity": {
       "models": { "light": "flash", "mid": "flash", "top": "pro", "session": "inherit" },
-      "efforts": { "low": null, "medium": null, "high": null }
+      "efforts": { "low": null, "medium": null, "high": null, "max": null }
     },
     "hermes": {
       "models": { "light": "google/gemini-3.8-flash", "mid": "anthropic/claude-sonnet-5.5", "top": "anthropic/claude-fable-5.2", "session": null },
-      "efforts": { "low": "low", "medium": "medium", "high": "high" }
+      "efforts": { "low": "low", "medium": "medium", "high": "high", "max": "@high" }
     }
   }
 }
