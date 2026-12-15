@@ -3,6 +3,14 @@
   "version": "0.2.0",
   "description": "One source for subagent roles, skills, global instruction pointers, and harness diagnostics across AI coding harnesses.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/David-SalasAI/agent-harness-kit.git"
+  },
+  "homepage": "https://github.com/David-SalasAI/agent-harness-kit#readme",
+  "bugs": {
+    "url": "https://github.com/David-SalasAI/agent-harness-kit/issues"
+  },
   "type": "module",
   "bin": {
     "agent-harness-kit": "bin/agent-harness-kit.js"

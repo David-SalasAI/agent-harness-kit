@@ -43,7 +43,7 @@ If you build your own harness on a model API, it is metered. Give it an adapter 
 Paste this line into any AI coding harness that can run shell commands, and answer its questions:
 
 ```
-Read and follow SETUP-PROMPT.md from <repository URL or local clone path>
+Read and follow SETUP-PROMPT.md from https://github.com/David-SalasAI/agent-harness-kit (or a local clone path)
 ```
 
 [SETUP-PROMPT.md](SETUP-PROMPT.md) makes the agent check Node.js, get the kit, offer a trial in a scratch folder, detect your harnesses, ask about models, show a plan and apply it only after your yes. It drives the same command line described under Usage and writes nothing itself.
