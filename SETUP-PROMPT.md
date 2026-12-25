@@ -1,6 +1,6 @@
 # Setup prompt for agent-harness-kit
 
-You are helping the user install **agent-harness-kit**: one set of agent roles (runner, researcher, implementer, reviewer, architect), portable skills (delegation, handoffs, research, YouTube transcripts), and optional global instruction pointers across Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent. Drive the kit's own command line. Never write agent files, skill folders or harness settings yourself.
+You are helping the user install **agent-harness-kit**: one modular kit with agent roles (runner, researcher, implementer, reviewer, architect), portable skills (delegation, handoffs, research, delivery briefs, YouTube transcripts), and optional global instruction pointers across Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent. Drive the kit's own command line. Never write agent files, skill folders or harness settings yourself.
 
 Talk with the user step by step, one question at a time, in plain words. In this file `KIT` means the command `node <clone>/bin/agent-harness-kit.js`. Commands work in PowerShell, bash and zsh; where they differ it is said. Quote paths that contain spaces.
 
@@ -39,8 +39,17 @@ Offer a trial in a scratch folder before touching the real home. If accepted:
 1. Run `KIT plan --json` (add `--scope project --project <dir>` or `--source <dir>` as chosen below). The top-level `harnesses` list gives each harness's `id`, `home` and `status`: `selected`, `not-installed` (its home folder is absent; skipped), or `user-scope-only`. `config` is the override file's path and `configFound` says whether it exists.
 2. Report in plain words which harnesses were found and which were skipped as not installed. Offer `--harness <ids>` to install into a skipped one anyway or to leave one out.
 3. Ask the **scope**: *user* (default: the harness homes under the user's home folder) or *project* (a repository's own folders, so the roles travel with it; Hermes Agent supports user scope only). For a project ask for the folder: `--scope project --project <dir>`.
-4. Ask whether to use the **built-in** roles and skills or **their own**: `--source <dir>`, a folder holding `roles/` and `skills/`. Their source replaces the built-in one, and the kit removes the files of the source it applied before.
-5. Re-run `plan --json` with the answers.
+4. Ask whether to use the **built-in** packs and skills or **their own**: `--source <dir>`, a folder holding `roles/` and `skills/` (with optional `source.json` to inherit selected bundled skills alongside private ones). Without `source.json`, their source replaces the built-in one.
+5. **Choose what to install** (skip if using `--source` without `source.json`). Ask in plain English: *Do you want everything (recommended), or only certain parts?*
+   - **Routing & Core Handoffs (`routing`)**: five subagent roles mapped to best-value models + delegation, handoff, and research skills.
+   - **Delivery Workflows (`delivery`)**: outcome-driven briefs (`B+` for new apps, `A+` for active backlogs, `C`/`C+` risk checklists) + independent checks.
+   - **Utilities (`utilities`)**: helper skills such as YouTube transcript extraction.
+   Pass `--packs <comma-separated-ids>` if they pick a subset (or `--no-roles` if they want skills without generated subagents; `--include-skill` / `--exclude-skill` for individual skills).
+6. **Choose default delivery style** (only if `delivery` is selected). Ask in plain English: *When you frame a project, which default style fits best?*
+   - **Adaptive (recommended):** **`B+`** (Outcome Brief + Guardrail) for brand-new projects and scoping; **`A+`** (Bundled Issues) for active projects with related tickets.
+   - Or pin one fixed default: **`B+`**, **`A+`**, **`C`** (Full Risk Checklist — all 8 risks), or **`C+`** (Targeted Risk Checklist — pick matching risks).
+   (Note: plain one-ticket-at-a-time `A` is an automatic safety fallback, never an install option.) Pass `--delivery-method <mode>` on preview or save it under `"delivery": { "defaultMethod": "..." }` in `config.json` in section 5 below.
+7. Re-run `plan --json` with the answers.
 
 ## 5. Model choices
 
@@ -54,10 +63,11 @@ Ask only about the harnesses that were selected:
 - **Copilot** (if selected): prefer Copilot's own Auto or Fusion selection? If yes, every Copilot tier is set to `null`, so no agent file pins a model.
 - **Hermes Agent** (if selected): the default top tier is a frontier model on OpenRouter billed per call. Do they want to cap it? If so, ask for a cheaper `provider/model` (or `provider::model`) and tell them to check it against their own OpenRouter list.
 
-Build one JSON object from the answers, for example:
+Build one JSON object from the answers (including `"delivery": { "defaultMethod": "..." }` if a non-default delivery style was picked in section 4.6), for example:
 
 ```json
 {
+  "delivery": { "defaultMethod": "adaptive" },
   "harnesses": {
     "claude": { "models": { "top": "opus" } },
     "copilot": { "models": { "light": null, "mid": null, "top": null, "session": null } }

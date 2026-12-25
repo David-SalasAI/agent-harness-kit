@@ -1,0 +1,35 @@
+{
+  "mode": "delivery",
+  "stage": "active",
+  "revision": "voucher-demo-r1",
+  "approved": true,
+  "common": "Preserve reservation search and existing regression checks. Use only synthetic credits and a simulated printer. Never create a second credit for one receipt. Keep the interaction keyboard accessible. Report who may act, what you verified after interruption and any untested limits.",
+  "parent": "Let a returns clerk complete a damaged-item return across a printer outage.",
+  "items": [
+    { "id": "receive", "text": "Issue exactly one durable voucher per damaged-item receipt. Preserve separate legitimate returns." },
+    { "id": "recover", "text": "Recover an interrupted print after restart. Show any uncertainty and safely reprint the original voucher." }
+  ],
+  "group": {
+    "oneOwner": true,
+    "jointApproval": true,
+    "jointRollback": true,
+    "dependenciesReady": true,
+    "fitsSession": true
+  },
+  "design": "open",
+  "risks": {
+    "authority": false,
+    "state": "A retry must not issue another credit.",
+    "interface": "A clerk must be able to finish with the keyboard.",
+    "upgrade": false,
+    "remote": "The printer may act before the reply is lost.",
+    "operations": "A clerk has to reconcile an uncertain print after restart.",
+    "capacity": false,
+    "infrastructure": false
+  },
+  "narrative": {
+    "covers": ["receive", "recover"],
+    "text": "A returns clerk may lose the printer halfway through issuing a voucher. Issue exactly one durable voucher per damaged-item receipt and preserve separate legitimate returns. After restart, show any uncertainty and safely reprint the original voucher without giving the customer a second credit. Make the current state and safe next action easy to discover. Preserve the accepted reservation search. Use a simulated printer and synthetic credits only. Choose the interaction and implementation. Demonstrate the successful return and recovery against saved data."
+  },
+  "invariants": "One receipt has one durable credit. Every retry uses its original voucher identifier. Another valid return must remain possible. A missing reply cannot confirm or rule out a print."
+}

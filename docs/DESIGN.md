@@ -1,6 +1,6 @@
 # agent-harness-kit design
 
-Status: v0.2.0 in development (renamed from `agent-routing-kit` under #26/#27/#28; v0.1 tracked in #5). This document is the reference for later changes: decisions and reasons, boundaries and invariants, interfaces, rejected alternatives and open questions. Change it together with the code.
+Status: v0.3.0 in development (renamed from `agent-routing-kit` under #26/#27/#28; v0.1 tracked in #5). This document is the reference for later changes: decisions and reasons, boundaries and invariants, interfaces, rejected alternatives and open questions. Change it together with the code.
 
 ## v0.2 additions (global instruction pointers & `doctor`)
 
@@ -48,7 +48,8 @@ override file ───────┼─► settings + roles ─► plan ──
 | Module | Responsibility |
 |---|---|
 | `src/roles.js`, `src/tiers.js`, `src/paths.js` | Parse/validate role sources, tiers/efforts, `install`/`delivery` settings, locations and overrides |
-| `src/source.js`, `catalog.json` | Built-in pack catalog, unified source resolution, opt-in `<source>/source.json` skill inheritance, canonical `sourceDigest`, and per-origin ephemeral checks |
+| `src/source.js`, `catalog.json` | Built-in pack catalog (`routing`, `delivery`, `utilities`), unified source resolution, opt-in `<source>/source.json` skill inheritance, canonical `sourceDigest`, and per-origin ephemeral checks |
+| `skills/delivery-brief/`, `examples/`, `docs/DELIVERY-GUIDE.md` | Integrated `delivery-3` workflow skill (adaptive `B+` new / `A+` active, `C`/`C+` explicit risk checklists, internal `A` Safe Split fallback), synthetic examples, and plain-English guide |
 | `src/files.js` | Walking a folder without following links; SHA-256 manifests of skill folders (text hashed with CRLF as LF) |
 | `src/adapters/*.js` | One harness each: locations, rendering, recognising its generated files |
 | `src/ownership.js` | **The safety rules**: what counts as the kit's own file, link, copy or staging item; what a run lock records about its holder; removal that never follows links |

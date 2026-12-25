@@ -1,0 +1,13 @@
+{
+  "addition": "Exercise your best engineering judgment throughout the implementation. Consider how this solution could fail, recover, scale and evolve. Identify opportunities to simplify the solution and exceed the user's expectations. Apply engineering practices proportionate to the actual risks and complexity of the assignment. Demonstrate the resulting quality through independently verifiable evidence.",
+  "modules": {
+    "authority": "Trace every read and effect to current authority. Check a valid operation, change one permission or data boundary and try it again. Include a legitimate positive control.",
+    "state": "Walk each durable transition. Exercise an invalid replacement, a competing change and a refused save. Preserve prior evidence and make retry safe.",
+    "interface": "Check keyboard focus, narrow screens, legibility, safe rendering of data, clear next steps and recovery without guessing what persisted.",
+    "upgrade": "Consider old and new records together. Test a previously valid edge at the new boundary. Distinguish derived changes from destructive migration.",
+    "remote": "Separate intent, acceptance and confirmation. Exercise an outage before and after the external effect. Reconcile before resending and diagnose ambiguous evidence.",
+    "operations": "Consider observability, trace continuity, actionable errors and safe diagnostics. State what an operator can verify after interruption.",
+    "capacity": "Consider workload growth, data volume, hot paths and resource saturation. Assess useful performance evidence and scaling limits without assuming a target.",
+    "infrastructure": "Assess runtime dependencies, deployment, rollback, environment differences and service capacity. Document material concerns proportionately. Do not deploy anything."
+  }
+}

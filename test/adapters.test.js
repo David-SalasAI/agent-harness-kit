@@ -19,7 +19,7 @@ import { loadRoles } from '../src/roles.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROLES = ['architect', 'implementer', 'researcher', 'reviewer', 'runner'];
-const SKILLS = ['agent-delegation', 'engineering-handoffs', 'research-and-documents', 'youtube-transcript'];
+const SKILLS = ['agent-delegation', 'delivery-brief', 'engineering-handoffs', 'research-and-documents', 'youtube-transcript'];
 
 function removeScratch(root) {
   if (!fs.existsSync(root)) return;
@@ -107,7 +107,10 @@ test('Antigravity: one kit-owned plugin with plugin.json, five agents and copied
     const marker = JSON.parse(fs.readFileSync(path.join(dir, '.agent-harness-kit.json'), 'utf8'));
     assert.equal(marker.generatedBy, 'agent-harness-kit');
     assert.equal(marker.skill, skill);
-    assert.deepEqual(Object.keys(marker.files), ['SKILL.md']);
+    const expectedFiles = skill === 'delivery-brief'
+      ? ['SKILL.md', 'guidance.json', 'route.mjs', 'routing.md']
+      : ['SKILL.md'];
+    assert.deepEqual(Object.keys(marker.files), expectedFiles);
   }
 
   const dir = path.join(plugin, 'agents');
@@ -140,7 +143,7 @@ test('Antigravity: a second apply changes nothing, and uninstall removes the who
   const again = cli(home, ['apply', '--harness', 'antigravity']);
   assert.equal(again.code, 0, again.err);
   assert.deepEqual(again.actions.filter((action) => action.op !== 'ok'), []);
-  assert.equal(again.ops('ok').length, 1 + ROLES.length + SKILLS.length, 'plugin.json, five agents, three skills');
+  assert.equal(again.ops('ok').length, 1 + ROLES.length + SKILLS.length, 'plugin.json, five agents, five skills');
   assert.deepEqual(snapshot(pluginDir(home)), before);
   const removed = cli(home, ['uninstall', '--apply', '--harness', 'antigravity']);
   assert.equal(removed.code, 0, removed.err);

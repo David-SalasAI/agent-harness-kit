@@ -1,0 +1,37 @@
+{
+  "mode": "delivery",
+  "stage": "new",
+  "revision": "greenfield-booking-r1",
+  "approved": true,
+  "common": "Work locally with sample data only; connect no real payment or email service. Preserve keyboard navigation and clear confirmation states. Stop and ask before adding external dependencies or hosting. Report what happens when a booking fails, what remains untested, and how to run the checks.",
+  "parent": "Launch the first usable version of a simple studio appointment-booking app.",
+  "items": [
+    {
+      "id": "booking-mvp",
+      "text": "Let visitors view open time slots, request one booking without creating a duplicate for the same slot, and cancel cleanly with clear feedback."
+    }
+  ],
+  "group": {
+    "oneOwner": true,
+    "jointApproval": true,
+    "jointRollback": true,
+    "dependenciesReady": true,
+    "fitsSession": true
+  },
+  "design": "open",
+  "risks": {
+    "authority": false,
+    "state": "Two visitors must not double-book the same slot, and a failed save must leave the slot open.",
+    "interface": "Non-technical visitors must understand the confirmation and recovery message on phone and desktop.",
+    "upgrade": false,
+    "remote": false,
+    "operations": false,
+    "capacity": false,
+    "infrastructure": false
+  },
+  "narrative": {
+    "covers": ["booking-mvp"],
+    "text": "A small studio owner wants visitors to see open appointment slots, reserve one slot without double-booking it, and cancel when plans change. Show a clear confirmation with the exact date and time saved, and if a save fails or the page refreshes mid-submit, tell the visitor plainly what happened and let them retry safely without losing their place. Keep the layout readable on phone and desktop with keyboard navigation. Use sample data only and choose the simplest design that satisfies these outcomes."
+  },
+  "invariants": "One time slot has at most one active booking. A failed save never displays a fake confirmation. Canceling frees the slot again."
+}
