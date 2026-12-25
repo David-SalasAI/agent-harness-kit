@@ -131,13 +131,14 @@ function copyState(dir, name, { allowMissing = false } = {}) {
 
 /**
  * 'absent', 'our-link', 'our-copy', 'our-modified-copy' or 'foreign'.
- * Our link: a symbolic link or junction pointing at the folder of the same name inside this kit's skills source.
+ * Our link: a symbolic link or junction pointing at the folder of the same name inside any allowed skills source dir.
+ * `sourceSkillsDirs` accepts either a single directory string or an array of directories.
  * Our copy: a real folder holding the marker file that names this kit and the folder's own skill. It is modified when
  * its files no longer match the manifest in the marker (a file added, changed or missing, or a link inside).
  * `name` and `linkBase` default to the target's own name and folder; the executor passes the original ones when it
  * checks an item it has just moved into the staging folder.
  */
-export function skillState(target, sourceSkillsDir, { name = path.basename(target), linkBase = path.dirname(target) } = {}) {
+export function skillState(target, sourceSkillsDirs, { name = path.basename(target), linkBase = path.dirname(target) } = {}) {
   const stat = inspect(target);
   if (stat === null) return 'absent';
   if (!stat) return 'foreign';
@@ -145,7 +146,8 @@ export function skillState(target, sourceSkillsDir, { name = path.basename(targe
     let linked;
     try { linked = fs.readlinkSync(target); } catch { return 'foreign'; }
     const resolved = path.resolve(linkBase, withoutLongPrefix(linked));
-    return samePath(resolved, path.join(sourceSkillsDir, name)) ? 'our-link' : 'foreign';
+    const dirs = Array.isArray(sourceSkillsDirs) ? sourceSkillsDirs : sourceSkillsDirs ? [sourceSkillsDirs] : [];
+    return dirs.filter(Boolean).some((dir) => samePath(resolved, path.join(dir, name))) ? 'our-link' : 'foreign';
   }
   if (!stat.isDirectory()) return 'foreign';
   return copyState(target, name);

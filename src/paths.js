@@ -87,22 +87,31 @@ export function readConfig(configPath, required, adapterIds) {
   return validateSettings(parsed, adapterIds, configPath);
 }
 
-/** Turns --set path=value flags into a settings object, for example harnesses.claude.models.top=opus. */
+/** Turns --set path=value flags into a settings object, for example harnesses.claude.models.top=opus or delivery.defaultMethod=B+. */
 export function parseSetFlags(flags, adapterIds) {
   const settings = {};
   for (const flag of flags) {
     const eq = flag.indexOf('=');
     const keys = eq > 0 ? flag.slice(0, eq).split('.') : [];
-    if (keys.length < 3 || keys.some((key) => key === '' || key === '__proto__')) {
-      throw new Error(`--set ${flag}: expected path=value, for example harnesses.claude.models.top=opus or roles.implementer.tier=top`);
+    const twoSegmentOk = keys.length === 2 && (keys[0] === 'delivery' || keys[0] === 'install');
+    if ((keys.length < 3 && !twoSegmentOk) || keys.some((key) => key === '' || key === '__proto__' || key === 'constructor' || key === 'prototype')) {
+      throw new Error(`--set ${flag}: expected path=value, for example harnesses.claude.models.top=opus, roles.implementer.tier=top or delivery.defaultMethod=B+`);
     }
-    const value = flag.slice(eq + 1);
+    const rawValue = flag.slice(eq + 1);
+    const keyPath = keys.join('.');
+    let value;
+    if (rawValue === 'null') value = null;
+    else if (keyPath === 'install.roles' && (rawValue === 'true' || rawValue === 'false')) value = rawValue === 'true';
+    else if (keyPath === 'install.packs' || keyPath === 'install.includeSkills' || keyPath === 'install.excludeSkills') {
+      value = rawValue.trim() === '' ? [] : rawValue.split(',').map((item) => item.trim()).filter(Boolean);
+    }
+    else value = rawValue;
     let node = settings;
     for (const key of keys.slice(0, -1)) {
       if (!Object.hasOwn(node, key)) node[key] = {};
       node = node[key];
     }
-    node[keys.at(-1)] = value === 'null' ? null : value;
+    node[keys.at(-1)] = value;
   }
   return validateSettings(settings, adapterIds, '--set');
 }

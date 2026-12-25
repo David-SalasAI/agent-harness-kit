@@ -10,9 +10,10 @@ import { renderDoctor, runDoctor } from './doctor.js';
 import { UsageError } from './errors.js';
 import { resolveInstructionsSource } from './instructions.js';
 import { givenLocation, parseSetFlags, readConfig, resolvePaths } from './paths.js';
-import { CHANGE_OPS, buildPlan, isEphemeralSource } from './plan.js';
+import { CHANGE_OPS, buildPlan } from './plan.js';
 import { loadRoles } from './roles.js';
-import { loadDefaults, mergeSettings } from './tiers.js';
+import { resolveSource } from './source.js';
+import { loadDefaults, mergeSettings, resolveDeliverySettings, validateSettings } from './tiers.js';
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -30,6 +31,11 @@ Options
   --scope <user|project>    user (default): the harness homes under your home folder; project: the repository
   --project <dir>           the project root for --scope project (default: the current folder)
   --skills <auto|link|copy> how skills are installed (default: auto - link from a stable source, otherwise copy)
+  --packs <ids|all>         built-in packs to install, comma-separated (default: all default packs in catalog.json)
+  --no-roles                do not install generated subagent role files
+  --include-skill <name>    include a skill in addition to selected packs, repeatable or comma-separated
+  --exclude-skill <name>    exclude a skill from selected packs, repeatable or comma-separated
+  --delivery-method <mode>  default delivery brief method: adaptive, A+, B+, C, C+
   --instructions <file>     global instructions file to link/@-import at user scope (default: <source>/global/AGENTS.md if present)
   --replace-copies          back up existing foreign regular instruction files (.bak-*) and replace with pointers
   --repo-roots <dirs>       comma-separated (or repeatable) workspace roots for doctor loop/bloat checks
@@ -52,7 +58,10 @@ An explicit model or effort instruction in your prompt always wins over the gene
 function parse(argv) {
   const options = {
     harness: { type: 'string', multiple: true }, scope: { type: 'string' }, project: { type: 'string' },
-    skills: { type: 'string' }, instructions: { type: 'string' }, 'replace-copies': { type: 'boolean' },
+    skills: { type: 'string' }, packs: { type: 'string', multiple: true }, 'no-roles': { type: 'boolean' },
+    'include-skill': { type: 'string', multiple: true }, 'exclude-skill': { type: 'string', multiple: true },
+    'delivery-method': { type: 'string' },
+    instructions: { type: 'string' }, 'replace-copies': { type: 'boolean' },
     'repo-roots': { type: 'string', multiple: true },
     config: { type: 'string' }, set: { type: 'string', multiple: true },
     source: { type: 'string' }, home: { type: 'string' }, 'agents-skills-dir': { type: 'string' },
@@ -76,16 +85,30 @@ function oneOf(value, allowed, flag, fallback) {
   return value;
 }
 
+function listOption(values) {
+  if (!values || values.length === 0) return undefined;
+  return values.flatMap((value) => value.split(',')).map((value) => value.trim()).filter(Boolean);
+}
+
 /** Builds the whole run from options: paths, settings, roles and the plan. Exported for programmatic use. */
 export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), platform = process.platform, osHome = os.homedir() }) {
   const ids = allAdapters.map((adapter) => adapter.id);
-  const wanted = (options.harness ?? []).flatMap((value) => value.split(',')).map((value) => value.trim()).filter(Boolean);
+  const wanted = listOption(options.harness) ?? [];
   for (const id of wanted) if (!ids.includes(id)) throw new UsageError(`--harness: unknown harness "${id}" (known: ${ids.join(', ')})`);
   const scope = oneOf(options.scope, ['user', 'project'], '--scope', 'user');
   const requested = oneOf(options.skills, ['auto', 'link', 'copy'], '--skills', 'auto');
   const paths = resolvePaths({ options, env, platform, osHome, cwd, adapters: allAdapters });
   const source = givenLocation(options.source, '--source');
-  const sourceRoot = source !== undefined ? path.resolve(cwd, source) : PACKAGE_ROOT;
+  const hasCustomSource = source !== undefined;
+  const sourceRoot = hasCustomSource ? path.resolve(cwd, source) : PACKAGE_ROOT;
+  const deliveryMethodFlag = options['delivery-method'];
+  if (deliveryMethodFlag !== undefined) {
+    try {
+      validateSettings({ delivery: { defaultMethod: deliveryMethodFlag } }, ids, '--delivery-method');
+    } catch (error) {
+      throw new UsageError(error.message);
+    }
+  }
   const instructionsArg = givenLocation(options.instructions, '--instructions');
   if (scope === 'project' && instructionsArg !== undefined) {
     throw new UsageError('--instructions supports user scope only (in a project, keep AGENTS.md at the repository root)');
@@ -127,9 +150,6 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
     if (requested === 'link') throw new UsageError('--skills link cannot be used with --scope project: a link holds a path on this machine and does not travel with the repository');
     if (!fs.existsSync(paths.project)) throw new UsageError(`--project: folder not found: ${paths.project}`);
     skillsMode = 'copy';
-  } else if (requested === 'auto' && isEphemeralSource(sourceRoot)) {
-    skillsMode = 'copy';
-    copyReason = 'copied, not linked: the source is in node_modules, a package cache or the temporary folder, which may be deleted';
   }
 
   // Uninstall needs no model settings, so an unreadable override file is reported and does not stop it.
@@ -142,23 +162,50 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
     warnings.push(`${error.message}; ignored, because uninstall does not need the override file`);
     config = null;
   }
+  const deliveryOverride = deliveryMethodFlag !== undefined ? { delivery: { defaultMethod: deliveryMethodFlag } } : null;
   const settings = mergeSettings(
     loadDefaults(path.join(PACKAGE_ROOT, 'tiers', 'defaults.json'), ids),
     config,
     parseSetFlags(options.set ?? [], ids),
+    deliveryOverride,
   );
+  const delivery = resolveDeliverySettings(settings);
+  const cliSelection = {
+    packs: listOption(options.packs),
+    noRoles: options['no-roles'] === true,
+    includeSkills: listOption(options['include-skill']),
+    excludeSkills: listOption(options['exclude-skill']),
+  };
+  const resolved = resolveSource({
+    packageRoot: PACKAGE_ROOT,
+    sourceRoot,
+    hasCustomSource,
+    installConfig: settings.install ?? {},
+    cliSelection,
+    forUninstall: command === 'uninstall',
+  });
+  warnings.push(...resolved.warnings);
+  if (scope === 'user' && requested === 'auto' && resolved.skills.length > 0 && resolved.skills.every((skill) => skill.ephemeral)) {
+    skillsMode = 'copy';
+    copyReason = 'copied, not linked: the source is in node_modules, a package cache or the temporary folder, which may be deleted';
+  }
   // Uninstall recognises the kit's files by their markers; it needs no roles, so a broken role source cannot block it.
-  const roles = command === 'uninstall' ? [] : loadRoles(path.join(sourceRoot, 'roles'), allAdapters);
+  const roles = command === 'uninstall' || !resolved.installRoles ? [] : loadRoles(path.join(sourceRoot, 'roles'), allAdapters);
   const locations = {};
   for (const adapter of allAdapters) {
     locations[adapter.id] = adapter.locations({ scope, home: paths.homes[adapter.id], project: paths.project, agentsSkillsDir: paths.agentsSkillsDir });
   }
   const ctx = {
-    adapters, allAdapters, notInstalled, roles, settings, locations, skillsMode, copyReason,
-    homes: paths.homes,
+    adapters, allAdapters, notInstalled, roles, settings, locations, skillsMode, requestedSkillsMode: requested, copyReason,
+    scope, homes: paths.homes,
     instructionsSource: instructionsInfo?.path ?? null,
     replaceCopies: options['replace-copies'] === true,
-    sourceSkillsDir: path.join(sourceRoot, 'skills'), uninstall: command === 'uninstall', force: options.force === true,
+    sourceSkillsDir: path.join(sourceRoot, 'skills'),
+    resolvedSkills: resolved.skills,
+    allowedSourceDirs: resolved.allowedSourceDirs,
+    installRoles: resolved.installRoles,
+    inheritance: resolved.inheritance,
+    uninstall: command === 'uninstall', force: options.force === true,
   };
   const skipped = notInstalled.map((id) => ({
     op: 'skip', kind: 'harness', harnesses: [id], name: id, path: paths.homes[id],
@@ -173,6 +220,7 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
   }));
   return {
     ctx, paths, scope, sourceRoot, instructionsSource: ctx.instructionsSource, warnings, harnesses,
+    packs: resolved.selectedPacks, installRoles: resolved.installRoles, delivery, inheritance: resolved.inheritance,
     configFound: config !== null, actions: [...skipped, ...buildPlan(ctx)],
   };
 }
@@ -181,8 +229,11 @@ function render(run, results, applied, command) {
   const lines = [];
   const outcome = new Map((results ?? []).map((result) => [result.action, result]));
   lines.push(`agent-harness-kit ${command}${applied ? '' : ' (plan only: nothing is changed)'}`);
-  lines.push(`  source  ${run.sourceRoot}`);
+  lines.push(`  source  ${run.sourceRoot}${run.inheritance ? ` (inherits bundled skills via source.json: ${run.inheritance.mode})` : ''}`);
   lines.push(`  scope   ${run.scope}${run.scope === 'project' ? ` (${run.paths.project})` : ''}`);
+  if (run.packs) lines.push(`  packs   ${run.packs.join(', ')}${run.installRoles === false ? ' (roles disabled)' : ''}`);
+  else if (run.installRoles === false) lines.push('  roles   disabled');
+  if (run.delivery && run.delivery.defaultMethod !== 'adaptive') lines.push(`  deliver ${run.delivery.defaultMethod}`);
   if (run.instructionsSource) lines.push(`  global  ${run.instructionsSource}`);
   lines.push(`  config  ${run.paths.configPath}${run.configFound ? '' : run.warnings.length ? ' (not used: built-in defaults)' : ' (not found: built-in defaults)'}`);
   for (const warning of run.warnings) lines.push(`  warning ${warning}`);
@@ -246,12 +297,17 @@ export function run(argv, io = {}) {
       const outcome = new Map((results ?? []).map((result) => [result.action, result]));
       out(JSON.stringify({
         command, applied, scope: prepared.scope, source: prepared.sourceRoot,
+        packs: prepared.packs, installRoles: prepared.installRoles, delivery: prepared.delivery,
+        inheritance: prepared.inheritance ? { mode: prepared.inheritance.mode, manifestPath: prepared.inheritance.manifestPath } : null,
         instructions: prepared.instructionsSource,
         config: prepared.paths.configPath, configFound: prepared.configFound, warnings: prepared.warnings,
         harnesses: prepared.harnesses,
         actions: prepared.actions.map((action) => ({
           op: action.op, kind: action.kind, harnesses: action.harnesses, name: action.role ?? action.name,
           path: action.path, detail: action.detail,
+          ...(action.origin ? { origin: action.origin } : {}),
+          ...(action.sourceDigest ? { sourceDigest: action.sourceDigest } : {}),
+          ...(action.upstreamStatus ? { upstreamStatus: action.upstreamStatus } : {}),
           ...(outcome.has(action) ? { done: outcome.get(action).done, error: outcome.get(action).error } : {}),
         })),
       }, null, 2) + '\n');

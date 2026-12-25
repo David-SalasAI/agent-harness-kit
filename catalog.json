@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "packs": {
+    "routing": {
+      "title": "Model Routing & Core Handoffs",
+      "description": "Five subagent roles mapped to best-value models and efforts, plus delegation, handoff, and research skills.",
+      "roles": true,
+      "skills": [
+        "agent-delegation",
+        "engineering-handoffs",
+        "research-and-documents"
+      ]
+    },
+    "utilities": {
+      "title": "Utility Skills",
+      "description": "Standalone helper skills such as YouTube transcript extraction.",
+      "roles": false,
+      "skills": [
+        "youtube-transcript"
+      ]
+    }
+  },
+  "defaultPacks": [
+    "routing",
+    "utilities"
+  ]
+}

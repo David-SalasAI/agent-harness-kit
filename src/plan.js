@@ -6,58 +6,41 @@
 //         'staging' (name: an item an interrupted run left in the kit's staging folder, or its run lock)
 //         'plugin' (name, adapter: a plugin's manifest, or an item in the kit's plugin folder that the kit left alone)
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { matchesManifest, sourceManifest } from './files.js';
-import { KIT, NAME_PATTERN, toLf } from './format.js';
+import { KIT, toLf } from './format.js';
 import { planInstructions } from './instructions.js';
 import {
-  PLUGIN_MANIFEST, SKILL_MARKER_FILE, STAGING_LOCK_NAME, agentFileState, inspect, isInside, lockHolder, lstatOrNull,
+  PLUGIN_MANIFEST, SKILL_MARKER_FILE, STAGING_LOCK_NAME, agentFileState, inspect, lockHolder,
   pluginBlock, pluginManifestState, realPath, samePath, skillState, stagingDirFor, stagingItemState,
 } from './ownership.js';
+import { isEphemeralSource, listSkills } from './source.js';
 import { resolveEffort, resolveModel } from './tiers.js';
 
+export { isEphemeralSource, listSkills };
 export const CHANGE_OPS = ['write', 'link', 'copy', 'remove'];
 
 const MODIFIED = 'modified since installed; left alone (rerun with --force to replace or remove it)';
+const EPHEMERAL_COPY_REASON = 'copied, not linked: the source is in node_modules, a package cache or the temporary folder, which may be deleted';
 
-/**
- * True when something is at `file`, false only when nothing is (ENOENT). Any other error stops the run: a skills source
- * that cannot be read must not look empty, or the plan would remove every installed skill as no longer existing.
- */
-function sourceHas(file) {
-  const stat = inspect(file);
-  if (stat !== undefined) return stat !== null;
-  let code = 'unknown error';
-  try { lstatOrNull(file); } catch (error) { code = error?.code ?? error?.message; }
-  throw new Error(`${file}: the skills source could not be read (${code}); nothing was planned, because it would otherwise look absent and its installed skills would be removed`);
+function allowedSourceDirsOf(ctx) {
+  return ctx.allowedSourceDirs ?? (ctx.sourceSkillsDir ? [ctx.sourceSkillsDir] : []);
 }
 
-/** Skill folders in the source: every folder holding a SKILL.md. A link at the top of the source is an error. */
-export function listSkills(sourceSkillsDir) {
-  if (!sourceHas(sourceSkillsDir)) return [];
-  const entries = fs.readdirSync(sourceSkillsDir, { withFileTypes: true });
-  for (const entry of entries) {
-    if (entry.isSymbolicLink()) {
-      throw new Error(`${path.join(sourceSkillsDir, entry.name)}: a skills source may hold only regular folders; links are not followed (replace it with a regular folder)`);
-    }
-  }
-  return entries
-    .filter((entry) => entry.isDirectory() && NAME_PATTERN.test(entry.name)
-      && sourceHas(path.join(sourceSkillsDir, entry.name, 'SKILL.md')))
-    .map((entry) => entry.name)
-    .sort();
-}
-
-/**
- * A source a link may point at only when it will stay: not inside node_modules or a package-manager cache (npx, dlx),
- * which the package manager may delete or replace, and not under the system temporary folder.
- */
-export function isEphemeralSource(sourceRoot, tmpdir = os.tmpdir()) {
-  const cached = (root) => root.split(/[\\/]/).some((segment) => segment === 'node_modules' || segment === '_npx'
-    || segment === 'dlx' || segment.startsWith('dlx-'));
-  const real = realPath(sourceRoot);
-  return cached(sourceRoot) || cached(real) || isInside(sourceRoot, tmpdir) || isInside(real, realPath(tmpdir));
+function resolvedSkillsOf(ctx) {
+  if (ctx.resolvedSkills !== undefined) return ctx.resolvedSkills;
+  if (!ctx.sourceSkillsDir) return [];
+  return listSkills(ctx.sourceSkillsDir).map((name) => ({
+    name,
+    source: path.join(ctx.sourceSkillsDir, name),
+    sourceDir: ctx.sourceSkillsDir,
+    origin: null,
+    ephemeral: false,
+    sourceDigest: null,
+    bundledDigest: null,
+    basedOn: null,
+    upstreamStatus: null,
+  }));
 }
 
 /**
@@ -87,13 +70,14 @@ function pluginOf(ctx, adapter) {
 }
 
 function planAgents(ctx, actions, blocked) {
+  const rolesEnabled = ctx.installRoles !== false;
   for (const adapter of ctx.adapters) {
     if (blocked.has(adapter.id)) continue;
     const { agentsDir } = ctx.locations[adapter.id];
     const inPlugin = pluginOf(ctx, adapter);
     const table = ctx.settings.harnesses[adapter.id];
     const current = new Set();
-    for (const unit of ctx.uninstall ? [] : agentUnits(ctx, adapter, table)) {
+    for (const unit of ctx.uninstall || !rolesEnabled ? [] : agentUnits(ctx, adapter, table)) {
       const { role, tier, effort, model, content } = unit;
       const file = path.join(agentsDir, role.name + adapter.agentExtension);
       const action = {
@@ -112,9 +96,14 @@ function planAgents(ctx, actions, blocked) {
       const name = entry.slice(0, -adapter.agentExtension.length);
       const file = path.join(agentsDir, entry);
       if (current.has(name) || agentFileState(adapter, file, name) !== 'ours') continue;
+      const why = ctx.uninstall
+        ? 'generated by this kit'
+        : !rolesEnabled
+          ? 'generated by this kit; roles disabled by selection'
+          : 'generated by this kit; its role no longer exists';
       actions.push({
         op: 'remove', kind: 'agent', harnesses: [adapter.id], adapter, role: name, path: file, inPlugin,
-        detail: ctx.uninstall ? 'generated by this kit' : 'generated by this kit; its role no longer exists',
+        detail: why,
       });
     }
   }
@@ -148,8 +137,10 @@ function planSkills(ctx, actions, blocked) {
   // was skipped as not installed (its home is absent): only an installed, unselected reader keeps the folder.
   const selected = new Set(ctx.adapters.map((adapter) => adapter.id));
   const notInstalled = new Set(ctx.notInstalled ?? []);
-  const skills = ctx.uninstall ? [] : listSkills(ctx.sourceSkillsDir);
-  const manifests = new Map(skills.map((name) => [name, sourceManifest(path.join(ctx.sourceSkillsDir, name))]));
+  const allowedDirs = allowedSourceDirsOf(ctx);
+  const resolved = ctx.uninstall ? [] : resolvedSkillsOf(ctx);
+  const activeNames = new Set(resolved.map((skill) => skill.name));
+  const manifests = new Map(resolved.map((skill) => [skill.name, skill.manifest ?? sourceManifest(skill.source)]));
   const stagingDirs = [];
 
   for (const { dir, installers, readers } of skillFolders(ctx)) {
@@ -157,33 +148,52 @@ function planSkills(ctx, actions, blocked) {
     if (harnesses.length === 0) continue;
     // A harness that loads only real folders (Antigravity) gets copies, whatever --skills asked for.
     const copyOnly = ctx.allAdapters.find((adapter) => harnesses.includes(adapter.id) && adapter.skillsMode === 'copy');
-    const mode = copyOnly ? 'copy' : ctx.skillsMode;
-    const copyReason = copyOnly && ctx.skillsMode !== 'copy' ? copyOnly.skillsModeReason : ctx.copyReason;
+    const requestedMode = ctx.requestedSkillsMode ?? ctx.skillsMode;
     const unselected = readers.filter((id) => !selected.has(id) && !notInstalled.has(id));
     // A plugin's skills folder belongs to that plugin alone (src/adapters/antigravity.js).
     const owner = ctx.adapters.find((adapter) => adapter.plugin && harnesses.includes(adapter.id)
       && samePath(ctx.locations[adapter.id].skillsDir, dir));
     const inPlugin = owner && pluginOf(ctx, owner);
-    for (const name of skills) {
-      const source = path.join(ctx.sourceSkillsDir, name);
+    for (const skill of resolved) {
+      const { name, source, sourceDir, origin, ephemeral, sourceDigest, upstreamStatus } = skill;
+      let mode;
+      let copyReason = ctx.copyReason;
+      if (copyOnly) {
+        mode = 'copy';
+        copyReason = ctx.skillsMode !== 'copy' ? copyOnly.skillsModeReason : ctx.copyReason;
+      } else if (ctx.scope === 'project' || requestedMode === 'copy') {
+        mode = 'copy';
+      } else if (requestedMode === 'auto' && ephemeral) {
+        mode = 'copy';
+        copyReason = ctx.copyReason ?? EPHEMERAL_COPY_REASON;
+      } else {
+        mode = ctx.resolvedSkills !== undefined ? 'link' : ctx.skillsMode;
+      }
       const target = path.join(dir, name);
-      const action = { kind: 'skill', harnesses, name, source, path: target, detail: `from ${source}`, inPlugin };
-      const state = skillState(target, ctx.sourceSkillsDir);
+      const originLabel = ctx.inheritance && origin ? ` (origin: ${origin})` : '';
+      const action = {
+        kind: 'skill', harnesses, name, source, path: target, detail: `from ${source}${originLabel}`, inPlugin,
+        ...(origin ? { origin } : {}),
+        ...(sourceDigest ? { sourceDigest } : {}),
+        ...(upstreamStatus ? { upstreamStatus } : {}),
+      };
+      const state = skillState(target, allowedDirs);
+      const exactLink = state === 'our-link' && skillState(target, sourceDir) === 'our-link';
       if (state === 'foreign') actions.push({ ...action, op: 'skip', detail: 'exists and is not this kit\'s link or copy; left alone' });
       else if (state === 'our-modified-copy' && !ctx.force) actions.push({ ...action, op: 'skip', detail: MODIFIED });
       else if (mode === 'copy') {
         if (state === 'our-copy' && matchesManifest(target, manifests.get(name), [SKILL_MARKER_FILE])) actions.push({ ...action, op: 'ok' });
         else actions.push({ ...action, op: 'copy', detail: [action.detail, copyReason, forced(state)].filter(Boolean).join('; ') });
-      } else if (state === 'our-link') actions.push({ ...action, op: 'ok' });
-      else actions.push({ ...action, op: 'link', fallback: mode === 'auto', detail: [action.detail, forced(state)].filter(Boolean).join('; ') });
+      } else if (exactLink) actions.push({ ...action, op: 'ok' });
+      else actions.push({ ...action, op: 'link', fallback: requestedMode === 'auto', detail: [action.detail, forced(state)].filter(Boolean).join('; ') });
     }
     // Installed skills that are no longer in the source; the staging folder below is planned even when the skills
     // folder is gone, because an interrupted run can leave items there after the folder was removed.
     const present = fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
     for (const name of present) {
-      if (skills.includes(name)) continue;
+      if (activeNames.has(name)) continue;
       const target = path.join(dir, name);
-      const state = skillState(target, ctx.sourceSkillsDir);
+      const state = skillState(target, allowedDirs);
       if (state === 'absent' || state === 'foreign') continue;
       const action = { kind: 'skill', harnesses, name, path: target, inPlugin };
       if (state === 'our-modified-copy' && !ctx.force) actions.push({ ...action, op: 'skip', detail: MODIFIED });
@@ -259,7 +269,9 @@ function planPluginManifests(ctx, actions) {
       continue;
     }
     if (ctx.uninstall) continue;
+    const emptySelection = ctx.installRoles === false && resolvedSkillsOf(ctx).length === 0;
     const file = path.join(location.pluginDir, PLUGIN_MANIFEST);
+    if (emptySelection && pluginManifestState(adapter, file) === 'absent') continue;
     const content = adapter.plugin.render();
     const action = {
       kind: 'plugin', harnesses: [adapter.id], adapter, name: PLUGIN_MANIFEST, path: file, content, inPlugin: pluginOf(ctx, adapter),
@@ -297,11 +309,12 @@ function planPluginContents(ctx, actions, blocked) {
     const own = [manifest, agentsDir, skillsDir, stagingDirFor(skillsDir)];
     const planned = (file) => actions.some((action) => samePath(action.path, file));
     const unreadable = [];
+    const allowedDirs = allowedSourceDirsOf(ctx);
     const foreign = [
       ...entries(pluginDir, unreadable).map((name) => path.join(pluginDir, name)).filter((file) => !own.some((item) => samePath(item, file))),
       ...entries(agentsDir, unreadable).map((name) => path.join(agentsDir, name)).filter((file) => !file.endsWith(adapter.agentExtension)
         || agentFileState(adapter, file, path.basename(file, adapter.agentExtension)) !== 'ours'),
-      ...entries(skillsDir, unreadable).map((name) => path.join(skillsDir, name)).filter((file) => skillState(file, ctx.sourceSkillsDir) === 'foreign'),
+      ...entries(skillsDir, unreadable).map((name) => path.join(skillsDir, name)).filter((file) => skillState(file, allowedDirs) === 'foreign'),
     ].filter((file) => !planned(file));
     const kept = ctx.uninstall ? '; the plugin folder is kept while it holds anything this kit did not generate' : '';
     for (const file of foreign) {
