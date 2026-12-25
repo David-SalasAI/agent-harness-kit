@@ -11,6 +11,14 @@
         "research-and-documents"
       ]
     },
+    "delivery": {
+      "title": "Delivery Workflows (Briefs & Independent Checks)",
+      "description": "Outcome-driven briefs (B+ for new projects, A+ for active backlogs, C/C+ for high-risk changes) and independent verification.",
+      "roles": false,
+      "skills": [
+        "delivery-brief"
+      ]
+    },
     "utilities": {
       "title": "Utility Skills",
       "description": "Standalone helper skills such as YouTube transcript extraction.",
@@ -22,6 +30,7 @@
   },
   "defaultPacks": [
     "routing",
+    "delivery",
     "utilities"
   ]
 }

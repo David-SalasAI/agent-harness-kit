@@ -22,7 +22,7 @@ import { resolveEffort } from '../src/tiers.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROLES = ['architect', 'implementer', 'researcher', 'reviewer', 'runner'];
-const SKILLS = ['agent-delegation', 'engineering-handoffs', 'research-and-documents', 'youtube-transcript'];
+const SKILLS = ['agent-delegation', 'delivery-brief', 'engineering-handoffs', 'research-and-documents', 'youtube-transcript'];
 const HOMES = ['.claude', '.codex', '.copilot'];
 // The tests in this file predate the Antigravity and Hermes adapters (test/adapters.test.js); they act on the original three.
 const ORIGINAL_HARNESSES = 'claude,codex,copilot';

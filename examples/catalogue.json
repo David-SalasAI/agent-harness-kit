@@ -1,0 +1,30 @@
+{
+  "mode": "delivery",
+  "stage": "active",
+  "revision": "catalogue-demo-r1",
+  "approved": true,
+  "common": "Use the existing glossary format and preserve all current definitions and links. Verify the generated alphabetical index. Report any remaining limitations.",
+  "parent": "Give new library staff a consistent definition of each equipment-loan status.",
+  "items": [
+    { "id": "glossary-1", "text": "Define available as an item with no active loan. Link to the existing lookup guide." },
+    { "id": "glossary-2", "text": "Define loaned as an item with an active loan. Link to the existing return guide." }
+  ],
+  "group": {
+    "oneOwner": true,
+    "jointApproval": true,
+    "jointRollback": true,
+    "dependenciesReady": true,
+    "fitsSession": true
+  },
+  "design": "settled",
+  "risks": {
+    "authority": false,
+    "state": false,
+    "interface": false,
+    "upgrade": false,
+    "remote": false,
+    "operations": false,
+    "capacity": false,
+    "infrastructure": false
+  }
+}

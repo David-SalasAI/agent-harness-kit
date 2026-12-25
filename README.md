@@ -1,17 +1,34 @@
 # agent-harness-kit
 
-One set of agent roles, routed to the best-value model and effort in each AI coding harness.
+One modular kit for building past Prompt #2: best-value agent routing, outcome-driven delivery briefs, portable skills, and safety diagnostics across AI coding harnesses.
 
-> **Status: v0.2.0 in development.** The generator, global instruction pointer sync, read-only `doctor` audit, and adapters for five harnesses (Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent) are built and tested on Windows, macOS and Linux; the design is recorded in [docs/DESIGN.md](docs/DESIGN.md). Four portable skills (`agent-delegation`, `engineering-handoffs`, `research-and-documents`, `youtube-transcript`) are included. Run it from a clone.
+> **Status: v0.3.0 in development.** Selectable packs (`routing`, `delivery`, `utilities`), opt-in custom-source skill inheritance (`source.json`), global instruction pointer sync, read-only `doctor` audit, and adapters for five harnesses (Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent) are built and tested on Windows, macOS and Linux. See [docs/DELIVERY-GUIDE.md](docs/DELIVERY-GUIDE.md) for a plain-English walkthrough and [docs/DESIGN.md](docs/DESIGN.md) for the full design.
 
-## The problem
+## Why this exists: getting past the "Prompt #3 Wall"
 
-AI coding harnesses can hand subtasks to subagents. Left alone, every subagent tends to run on the session's model: the most expensive one, even when the job is running a test suite or gathering sources. Each harness configures subagents differently, so a routing policy written for one does not carry over to the next.
+Most builders hit the same wall with AI coding tools: **Prompt #1** builds a shiny demo, **Prompt #2** polishes the look, and **Prompt #3** breaks saving, permissions, or existing screens — trapping you in fix-it loops that burn your allowance.
 
-Routing happens at two levels:
+`agent-harness-kit` solves both sides of that problem from one zero-dependency Node.js CLI:
 
-- **Across harnesses.** Many developers use several harnesses on the same project, for example Claude Code, OpenAI Codex and GitHub Copilot (in its CLI and in VS Code), and switch between them to stay within each subscription's allocation or because one model family is better value for a class of work. The same roles, rules and skills should be there whichever harness opens the repository.
-- **Within a harness.** Each subtask should go to the agent and tier with the best value and capability, which stretches the subscription's allocation.
+```mermaid
+flowchart LR
+  A["1. Frame the Outcome\n(B+ for new apps · A+ for backlogs)"] --> B["2. Route to the Right Model\n(Cheap helpers · Top for design)"]
+  B --> C["3. Independent Inspection\n(Fresh reviewer tries to break it)"]
+```
+
+- **Across harnesses.** Use the same roles, rules, and skills in Claude Code, Codex, Copilot, Antigravity, and Hermes Agent.
+- **Within a harness.** Send each subtask to the role and tier with the best value and capability, stretching your subscription or lowering metered API spend.
+- **Pick only what you want.** Choose packs (`routing`, `delivery`, `utilities`) at install time — or install all three (default).
+
+### Choose what you install
+
+| Pack | Included | Best for |
+|---|---|---|
+| `routing` *(default)* | 5 subagent roles (`runner`, `researcher`, `implementer`, `reviewer`, `architect`) + `agent-delegation`, `engineering-handoffs`, `research-and-documents` | Stretching quotas and preventing reviewers from editing code |
+| `delivery` *(default)* | `delivery-brief` skill (`route.mjs`, `routing.md`, `guidance.json`) + examples & plain-English guide | Turning ideas into **`B+`** briefs (new projects), **`A+`** bundles (active backlogs), or **`C`/`C+`** risk checklists |
+| `utilities` *(default)* | `youtube-transcript` skill | Extracting verbatim YouTube transcripts cleanly |
+
+New to software engineering? Start with **[Building Past Prompt #2 (docs/DELIVERY-GUIDE.md)](docs/DELIVERY-GUIDE.md)** — diagrams, anecdotes, and a plain-English glossary included.
 
 ### Subscription and metered harnesses
 
@@ -66,6 +83,11 @@ Once published, the same commands run as `npx agent-harness-kit plan`.
 | `--harness claude,codex,copilot,antigravity,hermes` | The harnesses to act on. Default at user scope: those whose home folder exists (`~/.claude`, `~/.codex`, `~/.copilot`, `~/.gemini/antigravity` or `~/.gemini/config`, Hermes' home, or the folder their `--<id>-home` flag or environment variable names); the others are reported as "skipped: not installed". Naming a harness installs it even when its folder is absent. Default at project scope: all except Hermes Agent, which supports user scope only (naming it there is an error) |
 | `--scope user` or `--scope project` | Install for you (default), or into a repository so the roles travel with it (`--project <dir>`, default: the current folder) |
 | `--skills auto`, `link` or `copy` | Link skills where that is sound (a junction on Windows, a symbolic link elsewhere), otherwise copy. `auto` links only from a stable source: a source inside `node_modules`, a package cache or the temporary folder is copied. Antigravity always gets copies, because it skips linked skills |
+| `--packs <ids|all>` | Built-in packs to install, comma-separated (`routing`, `delivery`, `utilities`, or `all`; default: all default packs in `catalog.json`) |
+| `--no-roles` | Do not install generated subagent role files (useful if you only want skills such as `delivery-brief`) |
+| `--include-skill <name>` | Add a skill on top of selected packs (repeatable or comma-separated) |
+| `--exclude-skill <name>` | Omit a skill from selected packs (repeatable or comma-separated) |
+| `--delivery-method <mode>` | Default delivery brief mode: `adaptive` *(recommended: `B+` new, `A+` active)*, `A+`, `B+`, `C`, or `C+` |
 | `--force` | Also replace or remove skill copies you edited since they were installed. It acts only on the kit's own copy folders, including anything you added inside them; never on other files or folders |
 | `--config <file>` | The override file. Default: `%APPDATA%/agent-harness-kit/config.json` on Windows, `~/.config/agent-harness-kit/config.json` on macOS and Linux |
 | `--set <path=value>` | Override one setting for one run, for example `--set harnesses.claude.models.top=opus` |
@@ -113,20 +135,21 @@ Agent files are regenerated: edit the role source or the overrides, not the gene
 
 ## Skills
 
-The kit installs four portable skills, each a folder under [skills/](skills/) with a `SKILL.md`:
+The kit installs five portable skills (grouped into selectable packs in [catalog.json](catalog.json)), each a folder under [skills/](skills/) with a `SKILL.md`:
 
-| Skill | For |
-|---|---|
-| `agent-delegation` | Choosing the role, tier, model and effort for each subtask: precedence, the role table, design-first work, writing briefs, reviews, context-budget checkpoints, and harness and billing notes |
-| `engineering-handoffs` | Handing code work to an agent: pass/fail gates, negative gates and mutation checks, slow checks, review before merge, and shared-machine hygiene |
-| `research-and-documents` | Splitting research and writing, writing a research brief, using results critically, and checking documents and presentations |
-| `youtube-transcript` | Extracting verbatim YouTube transcripts cleanly across harnesses with `youtube_transcript_api` or `yt-dlp` without polluting Git repos |
+| Skill | Pack | For |
+|---|---|---|
+| `agent-delegation` | `routing` | Choosing the role, tier, model and effort for each subtask: precedence, the role table, design-first work, writing briefs, reviews, context-budget checkpoints, and harness and billing notes |
+| `engineering-handoffs` | `routing` | Handing code work to an agent: pass/fail gates, negative gates and mutation checks, slow checks, review before merge, and shared-machine hygiene |
+| `research-and-documents` | `routing` | Splitting research and writing, writing a research brief, using results critically, and checking documents and presentations |
+| `delivery-brief` | `delivery` | Framing approved work (`B+` Outcome Brief + Guardrail for new projects, `A+` Bundled Issues for active backlogs, `C`/`C+` risk checklists, automatic Safe Split fallback) with offline `route.mjs` receipts |
+| `youtube-transcript` | `utilities` | Extracting verbatim YouTube transcripts cleanly across harnesses with `youtube_transcript_api` or `yt-dlp` without polluting Git repos |
 
-Each harness reads them from its own place: Claude Code from `~/.claude/skills`; Codex, GitHub Copilot and Hermes Agent from the shared `~/.agents/skills` (Hermes through `skills.external_dirs`); Antigravity from copies inside the kit's plugin. At project scope the folders are `.claude/skills`, `.agents/skills` and the plugin's `skills/` (see [the locations table](docs/DESIGN.md#6-scope-and-locations)). Add or replace skills with `--source`.
+Each harness reads them from its own place: Claude Code from `~/.claude/skills`; Codex, GitHub Copilot and Hermes Agent from the shared `~/.agents/skills` (Hermes through `skills.external_dirs`); Antigravity from copies inside the kit's plugin. At project scope the folders are `.claude/skills`, `.agents/skills` and the plugin's `skills/` (see [the locations table](docs/DESIGN.md#6-scope-and-locations)). Use `--packs` / `--include-skill` / `--exclude-skill` to pick built-in items, or `--source` with an optional `source.json` to inherit selected bundled skills alongside your private ones (see [docs/SKILL-INHERITANCE.md](docs/SKILL-INHERITANCE.md)).
 
 ## Harness support
 
-| Harness | v0.2 | Billing | Notes |
+| Harness | Status | Billing | Notes |
 |---|---|---|---|
 | Claude Code | built | Subscription, or metered with an API key | Agent files with model and effort per role; user and project scope |
 | OpenAI Codex | built | Subscription, or metered with an API key | Custom agents with model and reasoning effort per role; user and project scope |
