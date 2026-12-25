@@ -47,9 +47,8 @@ override file ───────┼─► settings + roles ─► plan ──
 
 | Module | Responsibility |
 |---|---|
-| `src/roles.js` | Parse and validate role sources |
-| `src/tiers.js` | Tier and effort scales; validate, merge and resolve settings |
-| `src/paths.js` | Harness homes, shared skills folder, project root, override file, `--set`; empty locations are errors |
+| `src/roles.js`, `src/tiers.js`, `src/paths.js` | Parse/validate role sources, tiers/efforts, `install`/`delivery` settings, locations and overrides |
+| `src/source.js`, `catalog.json` | Built-in pack catalog, unified source resolution, opt-in `<source>/source.json` skill inheritance, canonical `sourceDigest`, and per-origin ephemeral checks |
 | `src/files.js` | Walking a folder without following links; SHA-256 manifests of skill folders (text hashed with CRLF as LF) |
 | `src/adapters/*.js` | One harness each: locations, rendering, recognising its generated files |
 | `src/ownership.js` | **The safety rules**: what counts as the kit's own file, link, copy or staging item; what a run lock records about its holder; removal that never follows links |
@@ -109,10 +108,21 @@ So there are two ways to leave the model to the harness: a `null` in that harnes
 
 Built-in defaults < the user's override file < `--set` flags. At run time the **user's explicit model or effort instruction in the prompt always wins**: every supported harness lets a per-call or in-prompt choice override the agent file, and the kit sets nothing that blocks it.
 
-All three layers share one shape, merged key by key:
+All three layers share one shape, merged key by key (plus optional `install` and `delivery` preferences):
 
 ```json
 {
+  "install": {
+    "roles": true,
+    "packs": ["routing", "utilities"],
+    "includeSkills": [],
+    "excludeSkills": []
+  },
+  "delivery": {
+    "defaultMethod": "adaptive",
+    "newProjectMethod": "B+",
+    "activeProjectMethod": "A+"
+  },
   "harnesses": {
     "claude":  { "models": { "top": "opus" }, "efforts": { "high": "xhigh" } },
     "copilot": { "models": { "top": "<a model name from Copilot's picker>" } }
@@ -120,6 +130,9 @@ All three layers share one shape, merged key by key:
   "roles": { "implementer": { "tier": "top", "effort": "high" } }
 }
 ```
+
+- `install` controls built-in pack selection (`catalog.json`), role generation (`--no-roles`), and fine-grained `includeSkills`/`excludeSkills` adjustments. When omitted, all `defaultPacks` in `catalog.json` are installed.
+- `delivery` stores the user's preferred delivery brief mode (`adaptive`, `A+`, `B+`, `C`, `C+`). Internal safe-split `A` is rejected as an install default.
 
 - **Location**: `--config <file>`, else `AGENT_HARNESS_KIT_CONFIG`, else `%APPDATA%\agent-harness-kit\config.json` on Windows and `$XDG_CONFIG_HOME/agent-harness-kit/config.json` (default `~/.config/...`) on macOS and Linux. A named file must exist; the default one is optional. JSON, because Node parses it without a dependency.
 - **`--set path=value`** uses the same paths (`--set harnesses.claude.models.top=opus`, `--set roles.runner.tier=harness-chosen`); the value `null` unpins. It lasts for that run only: the next `apply` without it regenerates from the file. Use the file for anything durable.
@@ -287,4 +300,4 @@ Read on 27 November 2026; none of the pages shows a last-updated date.
 13. **Billing as data.** Should the tier table carry a `billing` attribute (`subscription`, `metered`, `mixed`) per harness or per route? It would let the kit warn when a metered route maps a role to the top tier, and pick cheaper defaults for metered harnesses, including custom harnesses built on a model API. v0.1 documents billing (section 1 and the README) but does not model it.
 14. **Antigravity duplicate skills in a project.** In a project context Antigravity also reads `~/.agents/skills` (and the project's `.agents/skills`), skipping links. When those folders hold real copies of the kit's skills (`--skills copy`, or any project-scope install for Codex and Copilot), Antigravity may list each skill twice: once from the plugin and once from the shared folder. The kit does not work around this; it is a known limitation. Linked skills in `~/.agents/skills` (the default at user scope) do not cause it, because Antigravity skips them.
 15. **Antigravity and a plugin folder without a manifest.** It is unverified whether Antigravity tolerates a folder in `plugins/` that has no `plugin.json`, which the kit can leave behind: the plugin folder kept on uninstall while it holds the user's items, or an empty plugin folder after a manifest write failed on a first install. The built-in documentation calls `plugin.json` required; whether a folder without it is skipped silently, reported, or breaks the plugin list needs a live run.
-16. **Opt-in skill inheritance for custom `--source` directories (proposed, not implemented).** Today `--source` replaces all built-in roles, skills, and optional global instructions, which leaves custom copies of bundled skills prone to drift. See [docs/SKILL-INHERITANCE.md](SKILL-INHERITANCE.md) for the evaluated approaches, recommended opt-in `<source>/source.json` inheritance design (with explicit whole-skill overrides and `basedOn` drift detection in `doctor`), unresolved owner decisions, and implementation brief. Current `--source` replacement semantics remain unchanged until approved.
+16. **Opt-in skill inheritance for custom `--source` directories (implemented).** See [docs/SKILL-INHERITANCE.md](SKILL-INHERITANCE.md). Built-in packs live in `catalog.json` and custom sources opt into `"selected"` or `"all"` inheritance via `<source>/source.json` in `src/source.js`, with explicit whole-skill overrides, per-origin ephemeral checks, multi-origin link recognition, and `basedOn` drift warnings in `doctor`. Custom `--source` directories without `source.json` keep full replacement semantics.

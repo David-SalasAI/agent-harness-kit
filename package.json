@@ -22,6 +22,7 @@
     "roles",
     "skills",
     "tiers",
+    "catalog.json",
     "docs/DESIGN.md"
   ],
   "engines": {

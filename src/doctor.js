@@ -8,8 +8,9 @@ import { adapters as allAdapters } from './adapters/index.js';
 import { UsageError } from './errors.js';
 import { instructionState, resolveInstructionsSource } from './instructions.js';
 import { inspect, realPath, samePath, skillState } from './ownership.js';
-import { givenLocation, resolvePaths } from './paths.js';
-import { listSkills } from './plan.js';
+import { givenLocation, readConfig, resolvePaths } from './paths.js';
+import { resolveSource } from './source.js';
+import { resolveDeliverySettings } from './tiers.js';
 
 const DEFAULT_PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -53,7 +54,7 @@ function dirFileBytes(dir) {
   return total;
 }
 
-function antigravityBudget(pluginDir, sourceRoot) {
+function antigravityBudget(pluginDir, resolvedSkills, sourceRoot) {
   if (isDir(pluginDir)) {
     let agentBytes = 0;
     let skillBytes = 0;
@@ -85,9 +86,8 @@ function antigravityBudget(pluginDir, sourceRoot) {
   const sourceSkillsDir = path.join(sourceRoot, 'skills');
   let skillFrontmatterBytes = 0;
   let totalSkillBytes = 0;
-  const skillNames = isDir(sourceSkillsDir) ? listSkills(sourceSkillsDir) : [];
-  for (const name of skillNames) {
-    const text = fs.readFileSync(path.join(sourceSkillsDir, name, 'SKILL.md'), 'utf8');
+  for (const skill of resolvedSkills) {
+    const text = fs.readFileSync(path.join(skill.source, 'SKILL.md'), 'utf8');
     totalSkillBytes += Buffer.byteLength(text, 'utf8');
     const fm = /^---\r?\n[\s\S]*?\r?\n---/.exec(text);
     skillFrontmatterBytes += Buffer.byteLength(fm ? fm[0] : text.slice(0, 300), 'utf8');
@@ -168,7 +168,34 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
   for (const id of wanted) if (!ids.includes(id)) throw new UsageError(`--harness: unknown harness "${id}" (known: ${ids.join(', ')})`);
   const paths = resolvePaths({ options, env, platform, osHome, cwd, adapters: allAdapters });
   const source = givenLocation(options.source, '--source');
-  const sourceRoot = source !== undefined ? path.resolve(cwd, source) : packageRoot;
+  const hasCustomSource = source !== undefined;
+  const sourceRoot = hasCustomSource ? path.resolve(cwd, source) : packageRoot;
+  const warnings = [];
+  const errors = [];
+
+  let config = null;
+  try {
+    config = readConfig(paths.configPath, paths.configRequired, ids);
+  } catch (error) {
+    warnings.push(`${error.message}; ignored during doctor audit`);
+  }
+  const listFlag = (vals) => (vals && vals.length ? vals.flatMap((v) => v.split(',')).map((v) => v.trim()).filter(Boolean) : undefined);
+  const cliSelection = {
+    packs: listFlag(options.packs),
+    noRoles: options['no-roles'] === true,
+    includeSkills: listFlag(options['include-skill']),
+    excludeSkills: listFlag(options['exclude-skill']),
+  };
+  const resolved = resolveSource({
+    packageRoot,
+    sourceRoot,
+    hasCustomSource,
+    installConfig: config?.install ?? {},
+    cliSelection,
+  });
+  warnings.push(...resolved.warnings);
+  const delivery = resolveDeliverySettings(config ?? {});
+
   const instructionsArg = givenLocation(options.instructions, '--instructions');
   let instructionsInfo;
   try {
@@ -186,9 +213,6 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
   };
   const selectedAdapters = (wanted.length ? allAdapters.filter((a) => wanted.includes(a.id)) : allAdapters)
     .filter((a) => wanted.includes(a.id) || installed(a));
-
-  const warnings = [];
-  const errors = [];
 
   let globalInstructions = null;
   let globalPolicyVersion = null;
@@ -225,8 +249,8 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
 
   // Skills health across installed skill folders
   const skillsHealth = [];
-  const sourceSkillsDir = path.join(sourceRoot, 'skills');
-  const sourceSkills = fs.existsSync(sourceSkillsDir) ? listSkills(sourceSkillsDir) : [];
+  const sourceSkills = resolved.skills;
+  const allowedSourceDirs = resolved.allowedSourceDirs;
   const checkedDirs = [];
   for (const adapter of selectedAdapters) {
     const loc = adapter.locations({ scope: 'user', home: paths.homes[adapter.id], project: paths.project, agentsSkillsDir: paths.agentsSkillsDir });
@@ -246,11 +270,28 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
       const target = path.join(dir, entry);
       const itemStat = fs.lstatSync(target);
       if (itemStat.isSymbolicLink() && !fs.existsSync(target)) broken += 1;
-      else if (fs.existsSync(sourceSkillsDir) && skillState(target, sourceSkillsDir) === 'our-modified-copy') modified += 1;
+      else if (allowedSourceDirs.some((d) => fs.existsSync(d)) && skillState(target, allowedSourceDirs) === 'our-modified-copy') modified += 1;
     }
     skillsHealth.push({ dir, count: items.length, modified, broken });
     if (broken > 0) errors.push(`${dir} has ${broken} broken skill link(s).`);
     if (modified > 0) warnings.push(`${dir} has ${modified} locally modified skill copy/copies.`);
+  }
+
+  // Provenance & upstream override drift (metadata only; never private file contents or override.reason)
+  const skillProvenance = sourceSkills.map((s) => ({
+    name: s.name,
+    origin: s.origin,
+    sourceDigest: s.sourceDigest,
+    upstreamStatus: s.upstreamStatus,
+    basedOn: s.basedOn,
+    bundledDigest: s.bundledDigest,
+  }));
+  for (const s of skillProvenance) {
+    if (s.upstreamStatus === 'upstream-changed') {
+      warnings.push(
+        `Skill override "${s.name}" is behind upstream bundled skill (basedOn ${s.basedOn.slice(0, 19)}... != bundled ${s.bundledDigest.slice(0, 19)}...; current bundled digest: ${s.bundledDigest}).`,
+      );
+    }
   }
 
   // Antigravity customization budget
@@ -258,7 +299,7 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
   const agy = selectedAdapters.find((a) => a.id === 'antigravity');
   if (agy) {
     const loc = agy.locations({ scope: 'user', home: paths.homes.antigravity, project: paths.project, agentsSkillsDir: paths.agentsSkillsDir });
-    antigravity = antigravityBudget(loc.pluginDir, sourceRoot);
+    antigravity = antigravityBudget(loc.pluginDir, sourceSkills, sourceRoot);
     if (antigravity.startupTokens > ANTIGRAVITY_ERROR_TOKENS) {
       errors.push(`Antigravity startup customization estimate (${antigravity.startupTokens} tokens) is near/above the 20,000-token ceiling.`);
     } else if (antigravity.startupTokens > ANTIGRAVITY_WARN_TOKENS) {
@@ -304,6 +345,10 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
     sourceRoot,
     globalInstructions,
     sourceSkillsCount: sourceSkills.length,
+    delivery,
+    inheritance: resolved.inheritance ? { mode: resolved.inheritance.mode, manifestPath: resolved.inheritance.manifestPath } : null,
+    skillProvenance,
+    availableBundledSkills: resolved.availableBundledSkills,
     pointers,
     skillsHealth,
     antigravity,
@@ -314,7 +359,7 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
 }
 
 export function renderDoctor(report) {
-  const lines = ['agent-harness-kit doctor', `  source  ${report.sourceRoot} (${report.sourceSkillsCount} skills)`];
+  const lines = ['agent-harness-kit doctor', `  source  ${report.sourceRoot} (${report.sourceSkillsCount} skills${report.inheritance ? `, inherits: ${report.inheritance.mode}` : ''})`];
   if (report.globalInstructions) {
     const g = report.globalInstructions;
     lines.push(`  global  ${g.path} (${g.lines} lines, ~${g.estimatedTokens} tokens${g.policyVersion ? `, policy ${g.policyVersion}` : ''})`);
@@ -330,6 +375,17 @@ export function renderDoctor(report) {
   if (report.skillsHealth.length) {
     lines.push('', 'Installed skills');
     for (const s of report.skillsHealth) lines.push(`  ${s.dir}: ${s.count} item(s), ${s.modified} modified, ${s.broken} broken`);
+  }
+  if (report.inheritance && report.skillProvenance?.length) {
+    lines.push('', 'Skill provenance');
+    for (const s of report.skillProvenance) {
+      const digest = s.sourceDigest ? s.sourceDigest.slice(0, 19) : 'unknown';
+      const status = s.upstreamStatus ? ` [${s.upstreamStatus}]` : '';
+      lines.push(`  ${s.origin.padEnd(9)} ${s.name} (${digest})${status}`);
+    }
+    if (report.availableBundledSkills?.length) {
+      lines.push(`  Available bundled skills not included: ${report.availableBundledSkills.join(', ')}`);
+    }
   }
   if (report.repos.length) {
     lines.push('', 'Repositories');

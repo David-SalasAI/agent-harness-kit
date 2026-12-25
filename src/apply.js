@@ -193,7 +193,13 @@ function buildCopy(action, to) {
       files[entry.path] = hashFile(target);
     }
   }
-  const marker = { generatedBy: KIT, skill: action.name, files };
+  const marker = {
+    generatedBy: KIT,
+    skill: action.name,
+    ...(action.origin ? { origin: action.origin } : {}),
+    ...(action.sourceDigest ? { sourceDigest: action.sourceDigest } : {}),
+    files,
+  };
   fs.writeFileSync(path.join(to, SKILL_MARKER_FILE), JSON.stringify(marker, null, 2) + '\n', { flag: 'wx' });
 }
 
@@ -219,7 +225,8 @@ function putBack(backup, target, error) {
 function swapSkill(action, ctx, fresh) {
   const target = action.path;
   const staging = stagingDirFor(path.dirname(target));
-  const before = skillState(target, ctx.sourceSkillsDir);
+  const allowedDirs = ctx.allowedSourceDirs ?? ctx.sourceSkillsDir;
+  const before = skillState(target, allowedDirs);
   assertReplaceable(before, ctx);
   let backup = null;
   try {
@@ -228,7 +235,7 @@ function swapSkill(action, ctx, fresh) {
       renameInto(target, aside);
       backup = aside;
       let again;
-      try { again = skillState(backup, ctx.sourceSkillsDir, { name: action.name, linkBase: path.dirname(target) }); } catch { again = 'foreign'; }
+      try { again = skillState(backup, allowedDirs, { name: action.name, linkBase: path.dirname(target) }); } catch { again = 'foreign'; }
       assertReplaceable(again === 'absent' ? 'foreign' : again, ctx);
     }
     if (fresh?.link) createLink(fresh.link, target);
@@ -251,7 +258,7 @@ function swapSkill(action, ctx, fresh) {
 
 function executeSkill(action, ctx) {
   // Fail fast before preparing anything; swapSkill checks again immediately before it moves anything.
-  const state = skillState(action.path, ctx.sourceSkillsDir);
+  const state = skillState(action.path, ctx.allowedSourceDirs ?? ctx.sourceSkillsDir);
   assertReplaceable(state, ctx);
   if (action.op === 'remove' && state === 'absent') return 'removed';
   const staging = stagingDirFor(path.dirname(action.path));

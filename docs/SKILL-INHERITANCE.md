@@ -1,7 +1,7 @@
-# Skill Inheritance & Private Extensions (Design Proposal)
+# Skill Inheritance & Private Extensions
 
-> **Status: PROPOSED — NOT IMPLEMENTED.**
-> Current `--source` replacement behaviour is unchanged in v0.2.0. Nothing in `src/` implements inheritance yet; enabling any part of this proposal belongs in a separate, explicitly approved implementation change.
+> **Status: IMPLEMENTED (`v0.3.0-dev`).**
+> Implemented in `src/source.js` alongside selectable built-in packs (`catalog.json`). Custom `--source` directories without `source.json` keep exact v0.2 replacement behaviour.
 
 ## 1. Problem and verified baseline
 
@@ -213,13 +213,13 @@ Skills for Claude Code
 
 ---
 
-## 5. Unresolved decisions for owner approval
+## 5. Approved decisions
 
-Before implementing this proposal, decide:
-1. **Opt-in manifest location:** Keep `<source>/source.json` (recommended: keeps source self-contained and portable across machines) vs. CLI flag (`--inherit-skills`) or `config.json` setting.
-2. **Inheritance modes:** Ship both `"selected"` and `"all"` in v1 of the feature, or start with `"selected"` only to avoid unexpected new bundled skills arriving in `"all"`.
-3. **Override drift tracking (`basedOn`):** Make `basedOn` optional (recommended for low friction, with `untracked` noted in `doctor`) vs. required whenever `overrides` names a bundled skill.
-4. **`uninstall` without `--source`:** Require passing `--source` on `uninstall` as today (simplest, deterministic), or record custom-source roots in copy/state metadata so bare `uninstall --apply` cleans up custom symlinks too.
+The owner approved the following choices for implementation:
+1. **Opt-in manifest location:** `<source>/source.json` (self-contained and portable across machines).
+2. **Inheritance modes:** Ship both `"selected"` (with `include` and `includePacks`) and `"all"` (with `exclude`).
+3. **Override drift tracking (`basedOn`):** Optional (`untracked` reported in `doctor` when omitted; `in-sync` or `upstream-changed` with the full bundled `sha256:...` digest when present).
+4. **`uninstall` without `--source`:** Keep requiring `--source` on `uninstall` (deterministic; tolerates missing/malformed `source.json` with a warning).
 
 ---
 
