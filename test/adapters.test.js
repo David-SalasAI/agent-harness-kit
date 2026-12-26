@@ -530,7 +530,7 @@ test('Hermes: one kit-owned file with skills and one route per role, and no othe
   assert.match(text, /^          provider: "openrouter"$/m);
   assert.match(text, /^          reasoning_effort: "low"$/m);
   assert.match(text, /^          reasoning_effort: "high"$/m, 'architect max effort resolves to @high for Hermes');
-  assert.match(text, /^# {3}model: "anthropic\/claude-sonnet-5\.5"$/m, 'plugin-free fallback uses the mid tier');
+  assert.match(text, /^# {3}model: "anthropic\/claude-sonnet-5\.6"$/m, 'plugin-free fallback uses the mid tier');
   assert.match(text, /^# {3}reasoning_effort: "medium"$/m);
 
   assert.match(result.actions.find((action) => action.kind === 'agent').detail, /never edits it.*hermes plugins install advanced-delegation/);
@@ -566,7 +566,7 @@ test('Hermes: a hand-written file of that name, or config.yaml, is never overwri
 });
 
 test('Hermes routes: provider::model, effort mapping and unpinned tiers', () => {
-  assert.deepEqual(parseRoute('anthropic/claude-sonnet-5.5'), { provider: 'openrouter', model: 'anthropic/claude-sonnet-5.5' });
+  assert.deepEqual(parseRoute('anthropic/claude-sonnet-5.6'), { provider: 'openrouter', model: 'anthropic/claude-sonnet-5.6' });
   assert.deepEqual(parseRoute('openai-codex::gpt-6.2-sol'), { provider: 'openai-codex', model: 'gpt-6.2-sol' });
   assert.throws(() => parseRoute('::x'), /expected/);
   const role = (name) => ({ name, description: `Role ${name}` });
