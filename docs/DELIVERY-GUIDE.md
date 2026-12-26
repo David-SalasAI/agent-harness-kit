@@ -123,7 +123,7 @@ xychart-beta
 
 ### Two Real Lessons From Qualification Testing
 
-1. **The Fractional-Booking Bug:** Two independent AI builders accidentally let users book *1.5* units of equipment instead of whole numbers — **and** an early automated check missed it. Only an independent reviewer inspecting the *saved record* caught the bug. *Lesson: always verify the saved result, not just whether the button turned green.*
+1. **The Fractional-Minutes Bug:** During qualification on a booking exercise, two independent AI builders accepted a fractional *minute* value just below a whole minute because the browser rounded it to a whole number before the integer check ran (an ordinary fraction had already been caught by earlier tests). One reviewer caught it, while another approved it — until an independent replay checked the requested operation, mutation history, and saved record and exposed both. *Lesson: verify what actually got requested and saved, not just whether a check passed on rounded input.*
 2. **The Green "Exit 0" Skipped Suite:** During testing, a test runner skipped every single test yet still exited with status `0` (success). *Lesson: a "pass" only counts when real checks actually executed.*
 
 ---
