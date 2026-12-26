@@ -19,7 +19,7 @@ import { loadRoles } from '../src/roles.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROLES = ['architect', 'implementer', 'researcher', 'reviewer', 'runner'];
-const SKILLS = ['agent-delegation', 'delivery-brief', 'engineering-handoffs', 'research-and-documents', 'youtube-transcript'];
+const SKILLS = ['agent-delegation', 'cross-harness-memory', 'delivery-brief', 'engineering-handoffs', 'research-and-documents', 'youtube-transcript'];
 
 function removeScratch(root) {
   if (!fs.existsSync(root)) return;

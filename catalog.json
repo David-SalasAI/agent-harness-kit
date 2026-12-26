@@ -19,6 +19,14 @@
         "delivery-brief"
       ]
     },
+    "memory": {
+      "title": "Cross-Harness Shared Memory",
+      "description": "Portable 3-layer Markdown memory schema, HANDOFF.md convention, and read-only doctor audits across harnesses.",
+      "roles": false,
+      "skills": [
+        "cross-harness-memory"
+      ]
+    },
     "utilities": {
       "title": "Utility Skills",
       "description": "Standalone helper skills such as YouTube transcript extraction.",
@@ -31,6 +39,7 @@
   "defaultPacks": [
     "routing",
     "delivery",
+    "memory",
     "utilities"
   ]
 }
