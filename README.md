@@ -90,7 +90,7 @@ Once published, the same commands run as `npx agent-harness-kit plan`.
 | `--delivery-method <mode>` | Default delivery brief mode: `adaptive` *(recommended: `B+` new, `A+` active)*, `A+`, `B+`, `C`, or `C+` |
 | `--force` | Also replace or remove skill copies you edited since they were installed. It acts only on the kit's own copy folders, including anything you added inside them; never on other files or folders |
 | `--config <file>` | The override file. Default: `%APPDATA%/agent-harness-kit/config.json` on Windows, `~/.config/agent-harness-kit/config.json` on macOS and Linux |
-| `--set <path=value>` | Override one setting for one run, for example `--set harnesses.claude.models.top=opus` |
+| `--set <path=value>` | Override one setting for one run, for example `--set harnesses.claude.models.top=sonnet` |
 | `--source <dir>` | Use your own `roles/`, `skills/`, and optional `global/AGENTS.md` instead of the built-in ones |
 | `--instructions <file>` | Global instructions file to `@`-import (Claude Code) or symlink (Codex, Copilot, Antigravity) at user scope; defaults to `<source>/global/AGENTS.md` when present |
 | `--replace-copies` | Back up existing non-kit regular global instruction files (`.bak-<timestamp>`) and replace them with pointers |
@@ -106,14 +106,14 @@ Roles name a tier; [tiers/defaults.json](tiers/defaults.json) maps each tier to 
 ```json
 {
   "harnesses": {
-    "claude": { "models": { "top": "opus" } },
+    "claude": { "models": { "top": "sonnet" } },
     "copilot": { "models": { "top": "<a model name from the Copilot model picker>" } }
   },
   "roles": { "implementer": { "tier": "top" } }
 }
 ```
 
-Copilot pins a model per role by default: `gpt-6-luna` (light), `gpt-6.1-terra` (mid) and `claude-opus-5.5` (top); the reviewer has no `model` line and inherits. To prefer Copilot's automatic selection (Auto, and Copilot Fusion where offered), set every Copilot tier to `null` so no agent file pins a model:
+Copilot pins a model per role by default: `gpt-6-luna` (light), `gpt-6.2-sol` (mid) and `claude-opus-5.6` (top); the reviewer has no `model` line and inherits. To prefer Copilot's automatic selection (Auto, and Copilot Fusion where offered), set every Copilot tier to `null` so no agent file pins a model:
 
 ```json
 {

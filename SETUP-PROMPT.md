@@ -59,7 +59,7 @@ Billing differs per route. A **subscription** route (for example Claude Code or 
 
 Ask only about the harnesses that were selected:
 
-- **No access to the top model** (Claude Code, Codex): which model should `top` map to? Example: `harnesses.claude.models.top` = `opus`. Take the name from the user's own model list.
+- **No access to the top model** (Claude Code, Codex): which model should `top` map to? Example: `harnesses.claude.models.top` = `sonnet`. Take the name from the user's own model list.
 - **Copilot** (if selected): prefer Copilot's own Auto or Fusion selection? If yes, every Copilot tier is set to `null`, so no agent file pins a model.
 - **Hermes Agent** (if selected): the default top tier is a frontier model on OpenRouter billed per call. Do they want to cap it? If so, ask for a cheaper `provider/model` (or `provider::model`) and tell them to check it against their own OpenRouter list.
 
@@ -69,13 +69,13 @@ Build one JSON object from the answers (including `"delivery": { "defaultMethod"
 {
   "delivery": { "defaultMethod": "adaptive" },
   "harnesses": {
-    "claude": { "models": { "top": "opus" } },
+    "claude": { "models": { "top": "sonnet" } },
     "copilot": { "models": { "light": null, "mid": null, "top": null, "session": null } }
   }
 }
 ```
 
-Show it, say where it goes, and **ask before writing**. The location is the `config` path from `plan --json` (default `%APPDATA%\agent-harness-kit\config.json` on Windows, `~/.config/agent-harness-kit/config.json` on macOS and Linux). If a file is already there, show it and merge, never overwrite. Only for a trial run against a scratch `--home`: write the file inside the scratch folder and pass `--config <scratch>/config.json` to every later command. A file named with `--config` must already exist, so write it first. For a one-off without a file use `--set <path=value>` (repeatable), for example `--set harnesses.claude.models.top=opus`; it lasts for that run only.
+Show it, say where it goes, and **ask before writing**. The location is the `config` path from `plan --json` (default `%APPDATA%\agent-harness-kit\config.json` on Windows, `~/.config/agent-harness-kit/config.json` on macOS and Linux). If a file is already there, show it and merge, never overwrite. Only for a trial run against a scratch `--home`: write the file inside the scratch folder and pass `--config <scratch>/config.json` to every later command. A file named with `--config` must already exist, so write it first. For a one-off without a file use `--set <path=value>` (repeatable), for example `--set harnesses.claude.models.top=sonnet`; it lasts for that run only.
 
 ## 6. Plan, confirm, apply
 

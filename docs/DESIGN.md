@@ -77,15 +77,15 @@ override file ───────┼─► settings + roles ─► plan ──
 
 | | light | mid | top | session | efforts |
 |---|---|---|---|---|---|
-| `claude` | haiku | sonnet | fable | `inherit` | low, medium, high as written; max `@high` |
+| `claude` | haiku | sonnet | opus | `inherit` | low, medium, high as written; max `@high` |
 | `codex` | gpt-6-luna | gpt-6.2-sol | gpt-6.3-astra | `@top` | low, medium, high as written; max `ultra` |
-| `copilot` | `gpt-6-luna` | `gpt-6.1-terra` | `claude-opus-5.5` | `null` (no `model` line: the agent inherits) | `null` (no effort field written) |
+| `copilot` | `gpt-6-luna` | `gpt-6.2-sol` | `claude-opus-5.6` | `null` (no `model` line: the agent inherits) | `null` (no effort field written) |
 | `antigravity` | `flash` | `flash` | `pro` | `inherit` | `null` (no effort field) |
-| `hermes` | `google/gemini-3.8-flash` | `anthropic/claude-sonnet-5.5` | `anthropic/claude-fable-5.2` | `null` (no route: the child inherits) | low, medium, high as written; max `@high` |
+| `hermes` | `google/gemini-3.8-flash` | `anthropic/claude-sonnet-5.6` | `anthropic/claude-opus-5.6` | `null` (no route: the child inherits) | low, medium, high as written; max `@high` |
 
-Antigravity accepts only `inherit`, `flash` and `pro`; the adapter rejects any other model value rather than let a misnamed model reach the harness. Hermes values are OpenRouter slugs (`vendor/model`, provider `openrouter`); `provider::model` selects another provider, for example `openai-codex::gpt-6.2-sol`. The slugs were taken on 27 November 2026 from Hermes Agent's own cached copy of the public OpenRouter curated catalog (fetched 2026-11-27T05:05Z): light is a fast, cheap model, mid a strong general model, top the entry that catalog marks recommended. They are defaults, not guarantees: users must check each slug against their own OpenRouter model list. `openrouter/auto` (the provider choosing the model) remains opt-in and untested, never a default.
+Antigravity accepts only `inherit`, `flash` and `pro`; the adapter rejects any other model value rather than let a misnamed model reach the harness. Hermes values are OpenRouter slugs (`vendor/model`, provider `openrouter`); `provider::model` selects another provider, for example `openai-codex::gpt-6.2-sol`. `google/gemini-3.8-flash` was taken on 27 November 2026 from Hermes Agent's own cached copy of the public OpenRouter curated catalog (fetched 2026-11-27T05:05Z); `anthropic/claude-sonnet-5.6` ($2/$10 per 1M tokens) and `anthropic/claude-opus-5.6` ($4/$20 per 1M tokens), released 21 December 2026, were verified on OpenRouter on 26 December 2026. They are defaults, not guarantees: users must check each slug against their own OpenRouter model list. `openrouter/auto` (the provider choosing the model) remains opt-in and untested, never a default.
 
-**Copilot tiers.** Since 1 June 2026 Copilot paid plans bill tokens as AI credits (1 credit = $0.01); premium-request multipliers remain only for legacy annual plans. Prices per 1M tokens, input/output, read on 27 November 2026: Luna and Haiku 5.5 $0.10/$0.50, Terra $1/$5, Sonnet 5.5 and Sol $2/$10, Opus 5.5 $4/$20, Astra and Fable 5.2 $8/$40 (Fable needs administrator enablement). Light is `gpt-6-luna`, the cheapest tier, for scripted work. Mid is `gpt-6.1-terra`, the cheapest model above that for research and implementation to a settled design. Top is `claude-opus-5.5`, the strongest model that needs no administrator enablement, at half the price of Astra. The session tier is `null`: the reviewer inherits, as Claude Code's does. A pinned `model` falls back to the session model when it is unavailable, so a wrong ID degrades rather than fails. Source: `docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing`.
+**Copilot tiers.** Since 1 June 2026 Copilot paid plans bill tokens as AI credits (1 credit = $0.01); premium-request multipliers remain only for legacy annual plans. Verified on 26 December 2026: `gpt-6-luna` (light, cheapest tier for scripted work), `gpt-6.2-sol` (mid, GA for research and implementation to a settled design), and `claude-opus-5.6` (top, GA, $4/$20 per 1M tokens input/output for design-first work). Earlier reference rates read on 27 November 2026: Luna and Haiku 5.5 $0.10/$0.50, Terra $1/$5, Sonnet 5.5 and Sol $2/$10, Opus 5.5 $4/$20, Astra and Fable 5.2 $8/$40 (Fable needs administrator enablement). The session tier is `null`: the reviewer inherits, as Claude Code's does. A pinned `model` falls back to the session model when it is unavailable, so a wrong ID degrades rather than fails. Source: `docs.github.com/en/copilot/reference/copilot-billing/models-and-pricing`.
 
 **Copilot Auto and Fusion are opt-in.** To prefer Copilot's automatic selection, set every Copilot tier to `null` in the override file; no agent file then has a `model` line and Copilot chooses. Under Auto the CLI ignores pins anyway: subagents use the resolved session model even when `model` is set.
 
@@ -125,7 +125,7 @@ All three layers share one shape, merged key by key (plus optional `install` and
     "activeProjectMethod": "A+"
   },
   "harnesses": {
-    "claude":  { "models": { "top": "opus" }, "efforts": { "high": "xhigh" } },
+    "claude":  { "models": { "top": "sonnet" }, "efforts": { "high": "xhigh" } },
     "copilot": { "models": { "top": "<a model name from Copilot's picker>" } }
   },
   "roles": { "implementer": { "tier": "top", "effort": "high" } }
@@ -136,7 +136,7 @@ All three layers share one shape, merged key by key (plus optional `install` and
 - `delivery` stores the user's preferred delivery brief mode (`adaptive`, `A+`, `B+`, `C`, `C+`). Internal safe-split `A` is rejected as an install default.
 
 - **Location**: `--config <file>`, else `AGENT_HARNESS_KIT_CONFIG`, else `%APPDATA%\agent-harness-kit\config.json` on Windows and `$XDG_CONFIG_HOME/agent-harness-kit/config.json` (default `~/.config/...`) on macOS and Linux. A named file must exist; the default one is optional. JSON, because Node parses it without a dependency.
-- **`--set path=value`** uses the same paths (`--set harnesses.claude.models.top=opus`, `--set roles.runner.tier=harness-chosen`); the value `null` unpins. It lasts for that run only: the next `apply` without it regenerates from the file. Use the file for anything durable.
+- **`--set path=value`** uses the same paths (`--set harnesses.claude.models.top=sonnet`, `--set roles.runner.tier=harness-chosen`); the value `null` unpins. It lasts for that run only: the next `apply` without it regenerates from the file. Use the file for anything durable.
 - Unknown keys, harnesses, tiers and efforts are errors that name the offending path. `uninstall` reports a broken override file as a warning and carries on (section 2).
 - Not in v0.1: per-harness, per-role overrides. A tier remap covers the cases found so far.
 
