@@ -89,12 +89,13 @@ test('built-in default installs all default packs and roles; --packs utilities i
   assert.ok(fs.existsSync(path.join(home, '.claude', 'agents', 'implementer.md')));
   assert.ok(fs.existsSync(path.join(home, '.claude', 'skills', 'engineering-handoffs', 'SKILL.md')));
   assert.ok(fs.existsSync(path.join(home, '.claude', 'skills', 'delivery-brief', 'SKILL.md')));
+  assert.ok(fs.existsSync(path.join(home, '.claude', 'skills', 'cross-harness-memory', 'SKILL.md')));
   assert.ok(fs.existsSync(path.join(home, '.claude', 'skills', 'youtube-transcript', 'SKILL.md')));
   const deliveryMarker = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'skills', 'delivery-brief', '.agent-harness-kit.json'), 'utf8'));
   for (const rel of ['SKILL.md', 'routing.md', 'route.mjs', 'guidance.json']) {
     assert.ok(Object.hasOwn(deliveryMarker.files, rel), `delivery-brief manifest must hash ${rel}`);
   }
-  assert.deepEqual(first.json.packs, ['routing', 'delivery', 'utilities']);
+  assert.deepEqual(first.json.packs, ['routing', 'delivery', 'memory', 'utilities']);
   assert.equal(first.json.installRoles, true);
 
   // Foreign agent file must never be removed when switching packs.

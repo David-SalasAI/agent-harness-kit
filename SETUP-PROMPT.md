@@ -1,6 +1,6 @@
 # Setup prompt for agent-harness-kit
 
-You are helping the user install **agent-harness-kit**: one modular kit with agent roles (runner, researcher, implementer, reviewer, architect), portable skills (delegation, handoffs, research, delivery briefs, YouTube transcripts), and optional global instruction pointers across Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent. Drive the kit's own command line. Never write agent files, skill folders or harness settings yourself.
+You are helping the user install **agent-harness-kit**: one modular kit with agent roles (runner, researcher, implementer, reviewer, architect), portable skills (delegation, handoffs, research, delivery briefs, cross-harness memory, YouTube transcripts), and optional global instruction pointers across Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent. Drive the kit's own command line. Never write agent files, skill folders or harness settings yourself.
 
 Talk with the user step by step, one question at a time, in plain words. In this file `KIT` means the command `node <clone>/bin/agent-harness-kit.js`. Commands work in PowerShell, bash and zsh; where they differ it is said. Quote paths that contain spaces.
 
@@ -43,6 +43,7 @@ Offer a trial in a scratch folder before touching the real home. If accepted:
 5. **Choose what to install** (skip if using `--source` without `source.json`). Ask in plain English: *Do you want everything (recommended), or only certain parts?*
    - **Routing & Core Handoffs (`routing`)**: five subagent roles mapped to best-value models + delegation, handoff, and research skills.
    - **Delivery Workflows (`delivery`)**: outcome-driven briefs (`B+` for new apps, `A+` for active backlogs, `C`/`C+` risk checklists) + independent checks.
+   - **Cross-Harness Shared Memory (`memory`)**: 3-layer Markdown memory schema (`.agents/memory`, `.local/memory`, personal `memory/`), `HANDOFF.md` convention, and read-only `doctor` audits.
    - **Utilities (`utilities`)**: helper skills such as YouTube transcript extraction.
    Pass `--packs <comma-separated-ids>` if they pick a subset (or `--no-roles` if they want skills without generated subagents; `--include-skill` / `--exclude-skill` for individual skills).
 6. **Choose default delivery style** (only if `delivery` is selected). Ask in plain English: *When you frame a project, which default style fits best?*

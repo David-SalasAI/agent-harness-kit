@@ -37,6 +37,7 @@ Options
   --exclude-skill <name>    exclude a skill from selected packs, repeatable or comma-separated
   --delivery-method <mode>  default delivery brief method: adaptive, A+, B+, C, C+
   --instructions <file>     global instructions file to link/@-import at user scope (default: <source>/global/AGENTS.md if present)
+  --memory <file>           personal memory index file for doctor audits (default: <source>/memory/MEMORY.md if present)
   --replace-copies          back up existing foreign regular instruction files (.bak-*) and replace with pointers
   --repo-roots <dirs>       comma-separated (or repeatable) workspace roots for doctor loop/bloat checks
   --force                   also replace or remove skill copies modified since installed. It acts only on the kit's
@@ -62,6 +63,7 @@ function parse(argv) {
     'include-skill': { type: 'string', multiple: true }, 'exclude-skill': { type: 'string', multiple: true },
     'delivery-method': { type: 'string' },
     instructions: { type: 'string' }, 'replace-copies': { type: 'boolean' },
+    memory: { type: 'string' },
     'repo-roots': { type: 'string', multiple: true },
     config: { type: 'string' }, set: { type: 'string', multiple: true },
     source: { type: 'string' }, home: { type: 'string' }, 'agents-skills-dir': { type: 'string' },

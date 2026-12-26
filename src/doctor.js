@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { adapters as allAdapters } from './adapters/index.js';
 import { UsageError } from './errors.js';
 import { instructionState, resolveInstructionsSource } from './instructions.js';
+import { auditClaudeAutoMemory, auditMcpMemorySplitBrain, auditMemoryStore } from './memory.js';
 import { inspect, realPath, samePath, skillState } from './ownership.js';
 import { givenLocation, readConfig, resolvePaths } from './paths.js';
 import { resolveSource } from './source.js';
@@ -307,18 +308,43 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
     }
   }
 
-  // Repository checks
+  // Repository checks (instructions + Markdown memory stores)
   const rawRoots = (options['repo-roots'] ?? []).map((v) => givenLocation(v, '--repo-roots'));
   const repoRoots = rawRoots.flatMap((v) => v.split(',')).map((v) => givenLocation(v, '--repo-roots').trim()).map((v) => path.resolve(cwd, v));
   const repos = [];
+  const repoDirs = [];
+  const repoMemories = [];
   for (const root of repoRoots) {
     if (!isDir(root)) {
       warnings.push(`Repo root not found: ${root}`);
       continue;
     }
-    for (const entry of fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    let rootEntries = [];
+    try {
+      rootEntries = fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+    } catch {
+      warnings.push(`Cannot read repo root: ${root}`);
+      continue;
+    }
+    for (const entry of rootEntries) {
       if (!entry.isDirectory()) continue;
       const repoDir = path.join(root, entry.name);
+      repoDirs.push(repoDir);
+      for (const rel of [
+        { sub: path.join('.agents', 'memory', 'MEMORY.md'), checkGitIgnore: false },
+        { sub: path.join('.local', 'memory', 'MEMORY.md'), checkGitIgnore: true },
+      ]) {
+        const memFile = path.join(repoDir, rel.sub);
+        const audit = auditMemoryStore(memFile, {
+          label: `${entry.name}/${rel.sub.replaceAll('\\', '/')}`,
+          checkGitIgnore: rel.checkGitIgnore,
+          repoDir,
+        });
+        if (audit.status === 'absent') continue;
+        repoMemories.push(audit);
+        warnings.push(...audit.warnings);
+        errors.push(...audit.errors);
+      }
       const result = inspectRepoInstructions(repoDir, globalPolicyVersion);
       if (!result) continue;
       repos.push(result);
@@ -340,6 +366,46 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
     }
   }
 
+  // Personal memory audit (--memory or auto-detected <source>/memory/MEMORY.md)
+  const memoryArg = givenLocation(options.memory, '--memory');
+  let personalMemory = null;
+  if (memoryArg !== undefined) {
+    const resolvedMemory = path.resolve(cwd, memoryArg);
+    const stat = inspect(resolvedMemory);
+    if (stat === null) {
+      errors.push(`Personal memory file not found: ${resolvedMemory}`);
+      personalMemory = { label: 'personal', path: resolvedMemory, status: 'absent', lines: null, estimatedTokens: null, topicCount: 0, brokenLinks: [], invalidTopics: [], gitIgnored: null, warnings: [], errors: [`Personal memory file not found: ${resolvedMemory}`] };
+    } else if (isDir(resolvedMemory)) {
+      throw new UsageError(`--memory must be a file, not a directory: ${resolvedMemory}`);
+    } else {
+      personalMemory = auditMemoryStore(resolvedMemory, { label: 'personal' });
+      if (personalMemory.status === 'unreadable') {
+        errors.push(`Personal memory file is unreadable: ${resolvedMemory}`);
+      } else {
+        warnings.push(...personalMemory.warnings);
+      }
+      errors.push(...personalMemory.errors);
+    }
+  } else {
+    const autoMemory = path.join(sourceRoot, 'memory', 'MEMORY.md');
+    const audit = auditMemoryStore(autoMemory, { label: 'personal' });
+    if (audit.status !== 'absent') {
+      personalMemory = audit;
+      warnings.push(...audit.warnings);
+      errors.push(...audit.errors);
+    }
+  }
+
+  // Claude auto-memory hygiene & silent-when-unused MCP MEMORY_FILE_PATH split-brain checks
+  const claudeSelected = selectedAdapters.some((a) => a.id === 'claude');
+  const claudeAutoMemory = claudeSelected
+    ? auditClaudeAutoMemory(paths.homes.claude, { repoDirs, repoRoots, platform })
+    : null;
+  if (claudeAutoMemory) warnings.push(...claudeAutoMemory.warnings);
+
+  const mcpSplitBrain = auditMcpMemorySplitBrain({ home: paths.home, homes: paths.homes, platform });
+  warnings.push(...mcpSplitBrain.warnings);
+
   return {
     ok: errors.length === 0,
     sourceRoot,
@@ -353,6 +419,12 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
     skillsHealth,
     antigravity,
     repos,
+    memory: {
+      personal: personalMemory,
+      repos: repoMemories,
+      claudeAutoMemory,
+      mcpSplitBrain,
+    },
     warnings,
     errors,
   };
@@ -392,6 +464,35 @@ export function renderDoctor(report) {
     for (const r of report.repos) {
       const sizes = [r.agentsLines !== null ? `AGENTS:${r.agentsLines}L` : null, r.claudeLines !== null ? `CLAUDE:${r.claudeLines}L` : null].filter(Boolean).join(', ');
       lines.push(`  ${r.loopStatus.padEnd(11)} ${r.name} (${sizes})${r.staleWorkflowCopy ? ' [stale .workflow copy]' : ''}`);
+    }
+  }
+  const mem = report.memory;
+  const hasMemorySection = mem && (
+    mem.personal
+    || mem.repos.length > 0
+    || (mem.claudeAutoMemory && mem.claudeAutoMemory.folders.length > 0)
+    || mem.mcpSplitBrain?.splitBrain
+  );
+  if (hasMemorySection) {
+    lines.push('', 'Memory');
+    if (mem.personal) {
+      const p = mem.personal;
+      const stats = p.status === 'ok' ? ` (${p.lines}L, ${p.topicCount} topic(s))` : '';
+      lines.push(`  ${p.status.padEnd(11)} personal: ${p.path}${stats}`);
+    }
+    for (const r of mem.repos) {
+      const stats = r.status === 'ok' ? ` (${r.lines}L, ${r.topicCount} topic(s)${r.gitIgnored === false ? ', NOT ignored' : ''})` : '';
+      lines.push(`  ${r.status.padEnd(11)} ${r.label}${stats}`);
+    }
+    if (mem.claudeAutoMemory && mem.claudeAutoMemory.folders.length > 0) {
+      lines.push(`  claude-auto ${mem.claudeAutoMemory.folders.length} folder(s) under ${mem.claudeAutoMemory.projectsDir}`);
+      for (const f of mem.claudeAutoMemory.folders) {
+        const flags = [f.oversized ? 'oversized' : null, f.duplicate ? 'duplicate' : null, f.overlap ? 'overlap' : null, f.orphaned ? 'orphan' : null].filter(Boolean).join(', ');
+        lines.push(`              ${f.key}: ${f.fileCount} file(s)${f.memoryLines !== null ? `, ${f.memoryLines}L` : ''}${flags ? ` [${flags}]` : ''}`);
+      }
+    }
+    if (mem.mcpSplitBrain?.splitBrain) {
+      lines.push(`  split-brain MCP MEMORY_FILE_PATH has ${mem.mcpSplitBrain.distinctPaths.length} distinct path(s)`);
     }
   }
   if (report.warnings.length) {

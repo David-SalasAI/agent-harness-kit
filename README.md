@@ -2,7 +2,7 @@
 
 One modular kit for building past Prompt #2: best-value agent routing, outcome-driven delivery briefs, portable skills, and safety diagnostics across AI coding harnesses.
 
-> **Status: v0.3.0 in development.** Selectable packs (`routing`, `delivery`, `utilities`), opt-in custom-source skill inheritance (`source.json`), global instruction pointer sync, read-only `doctor` audit, and adapters for five harnesses (Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent) are built and tested on Windows, macOS and Linux. See [docs/DELIVERY-GUIDE.md](docs/DELIVERY-GUIDE.md) for a plain-English walkthrough and [docs/DESIGN.md](docs/DESIGN.md) for the full design.
+> **Status: v0.3.0 in development.** Selectable packs (`routing`, `delivery`, `memory`, `utilities`), opt-in custom-source skill inheritance (`source.json`), global instruction pointer sync, read-only `doctor` audit, and adapters for five harnesses (Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent) are built and tested on Windows, macOS and Linux. See [docs/DELIVERY-GUIDE.md](docs/DELIVERY-GUIDE.md) for a plain-English walkthrough and [docs/DESIGN.md](docs/DESIGN.md) for the full design.
 
 ## Why this exists: getting past the "Prompt #3 Wall"
 
@@ -18,7 +18,7 @@ flowchart LR
 
 - **Across harnesses.** Use the same roles, rules, and skills in Claude Code, Codex, Copilot, Antigravity, and Hermes Agent.
 - **Within a harness.** Send each subtask to the role and tier with the best value and capability, stretching your subscription or lowering metered API spend.
-- **Pick only what you want.** Choose packs (`routing`, `delivery`, `utilities`) at install time — or install all three (default).
+- **Pick only what you want.** Choose packs (`routing`, `delivery`, `memory`, `utilities`) at install time — or install all four (default).
 
 ### Choose what you install
 
@@ -26,6 +26,7 @@ flowchart LR
 |---|---|---|
 | `routing` *(default)* | 5 subagent roles (`runner`, `researcher`, `implementer`, `reviewer`, `architect`) + `agent-delegation`, `engineering-handoffs`, `research-and-documents` | Stretching quotas and preventing reviewers from editing code |
 | `delivery` *(default)* | `delivery-brief` skill (`route.mjs`, `routing.md`, `guidance.json`) + examples & plain-English guide | Turning ideas into **`B+`** briefs (new projects), **`A+`** bundles (active backlogs), or **`C`/`C+`** risk checklists |
+| `memory` *(default)* | `cross-harness-memory` skill | Sharing 3-layer Markdown memory (`.agents/memory`, `.local/memory`, personal) and `HANDOFF.md` switches across harnesses |
 | `utilities` *(default)* | `youtube-transcript` skill | Extracting verbatim YouTube transcripts cleanly |
 
 New to software engineering? Start with **[Building Past Prompt #2 (docs/DELIVERY-GUIDE.md)](docs/DELIVERY-GUIDE.md)** — diagrams, anecdotes, and a plain-English glossary included.
@@ -83,7 +84,7 @@ Once published, the same commands run as `npx agent-harness-kit plan`.
 | `--harness claude,codex,copilot,antigravity,hermes` | The harnesses to act on. Default at user scope: those whose home folder exists (`~/.claude`, `~/.codex`, `~/.copilot`, `~/.gemini/antigravity` or `~/.gemini/config`, Hermes' home, or the folder their `--<id>-home` flag or environment variable names); the others are reported as "skipped: not installed". Naming a harness installs it even when its folder is absent. Default at project scope: all except Hermes Agent, which supports user scope only (naming it there is an error) |
 | `--scope user` or `--scope project` | Install for you (default), or into a repository so the roles travel with it (`--project <dir>`, default: the current folder) |
 | `--skills auto`, `link` or `copy` | Link skills where that is sound (a junction on Windows, a symbolic link elsewhere), otherwise copy. `auto` links only from a stable source: a source inside `node_modules`, a package cache or the temporary folder is copied. Antigravity always gets copies, because it skips linked skills |
-| `--packs <ids|all>` | Built-in packs to install, comma-separated (`routing`, `delivery`, `utilities`, or `all`; default: all default packs in `catalog.json`) |
+| `--packs <ids|all>` | Built-in packs to install, comma-separated (`routing`, `delivery`, `memory`, `utilities`, or `all`; default: all default packs in `catalog.json`) |
 | `--no-roles` | Do not install generated subagent role files (useful if you only want skills such as `delivery-brief`) |
 | `--include-skill <name>` | Add a skill on top of selected packs (repeatable or comma-separated) |
 | `--exclude-skill <name>` | Omit a skill from selected packs (repeatable or comma-separated) |
@@ -93,8 +94,9 @@ Once published, the same commands run as `npx agent-harness-kit plan`.
 | `--set <path=value>` | Override one setting for one run, for example `--set harnesses.claude.models.top=sonnet` |
 | `--source <dir>` | Use your own `roles/`, `skills/`, and optional `global/AGENTS.md` instead of the built-in ones |
 | `--instructions <file>` | Global instructions file to `@`-import (Claude Code) or symlink (Codex, Copilot, Antigravity) at user scope; defaults to `<source>/global/AGENTS.md` when present |
+| `--memory <file>` | Personal Markdown memory index for read-only `doctor` audits; defaults to `<source>/memory/MEMORY.md` when present |
 | `--replace-copies` | Back up existing non-kit regular global instruction files (`.bak-<timestamp>`) and replace them with pointers |
-| `--repo-roots <dirs>` | Workspace root folders for `doctor` to audit `AGENTS.md`/`CLAUDE.md` loops, line budgets, and stale `.workflow` copies |
+| `--repo-roots <dirs>` | Workspace root folders for `doctor` to audit `AGENTS.md`/`CLAUDE.md` loops, line budgets, stale `.workflow` copies, repo memory stores, and Claude auto-memory hygiene |
 | `--home <dir>` | Use another folder in place of your home folder, for trying the tool out safely |
 
 A location flag or variable that is set but empty (`--home ''`, `--home=`, an empty `CODEX_HOME`) is an error, so a mistyped run never falls back to your real home folder.
@@ -135,7 +137,7 @@ Agent files are regenerated: edit the role source or the overrides, not the gene
 
 ## Skills
 
-The kit installs five portable skills (grouped into selectable packs in [catalog.json](catalog.json)), each a folder under [skills/](skills/) with a `SKILL.md`:
+The kit installs six portable skills (grouped into selectable packs in [catalog.json](catalog.json)), each a folder under [skills/](skills/) with a `SKILL.md`:
 
 | Skill | Pack | For |
 |---|---|---|
@@ -143,6 +145,7 @@ The kit installs five portable skills (grouped into selectable packs in [catalog
 | `engineering-handoffs` | `routing` | Handing code work to an agent: pass/fail gates, negative gates and mutation checks, slow checks, review before merge, and shared-machine hygiene |
 | `research-and-documents` | `routing` | Splitting research and writing, writing a research brief, using results critically, and checking documents and presentations |
 | `delivery-brief` | `delivery` | Framing approved work (`B+` Outcome Brief + Guardrail for new projects, `A+` Bundled Issues for active backlogs, `C`/`C+` risk checklists, automatic Safe Split fallback) with offline `route.mjs` receipts |
+| `cross-harness-memory` | `memory` | Sharing 3-layer Markdown memory (`.agents/memory`, `.local/memory`, optional personal `memory/`) and mid-task `HANDOFF.md` switches across harnesses without MCP memory servers |
 | `youtube-transcript` | `utilities` | Extracting verbatim YouTube transcripts cleanly across harnesses with `youtube_transcript_api` or `yt-dlp` without polluting Git repos |
 
 Each harness reads them from its own place: Claude Code from `~/.claude/skills`; Codex, GitHub Copilot and Hermes Agent from the shared `~/.agents/skills` (Hermes through `skills.external_dirs`); Antigravity from copies inside the kit's plugin. At project scope the folders are `.claude/skills`, `.agents/skills` and the plugin's `skills/` (see [the locations table](docs/DESIGN.md#6-scope-and-locations)). Use `--packs` / `--include-skill` / `--exclude-skill` to pick built-in items, or `--source` with an optional `source.json` to inherit selected bundled skills alongside your private ones (see [docs/SKILL-INHERITANCE.md](docs/SKILL-INHERITANCE.md)).
