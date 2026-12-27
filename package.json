@@ -1,6 +1,6 @@
 {
-  "name": "agent-harness-kit",
-  "version": "0.3.0-dev",
+  "name": "harness-kit",
+  "version": "0.3.0",
   "description": "One source for subagent roles, skills, global instruction pointers, and harness diagnostics across AI coding harnesses.",
   "license": "MIT",
   "repository": {
@@ -13,6 +13,7 @@
   },
   "type": "module",
   "bin": {
+    "harness-kit": "bin/agent-harness-kit.js",
     "agent-harness-kit": "bin/agent-harness-kit.js"
   },
   "exports": "./src/index.js",
@@ -26,7 +27,8 @@
     "examples",
     "docs/DESIGN.md",
     "docs/DELIVERY-GUIDE.md",
-    "docs/SKILL-INHERITANCE.md"
+    "docs/SKILL-INHERITANCE.md",
+    "docs/PROJECT-BOOTSTRAP-PROMPT.md"
   ],
   "engines": {
     "node": ">=22"

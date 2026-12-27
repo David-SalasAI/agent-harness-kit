@@ -1,6 +1,6 @@
 # agent-harness-kit design
 
-Status: v0.3.0 in development (renamed from `agent-routing-kit` under #26/#27/#28; v0.1 tracked in #5). This document is the reference for later changes: decisions and reasons, boundaries and invariants, interfaces, rejected alternatives and open questions. Change it together with the code.
+Status: v0.3.0 (renamed from `agent-routing-kit` under #26/#27/#28; v0.1 tracked in #5). This document is the reference for later changes: decisions and reasons, boundaries and invariants, interfaces, rejected alternatives and open questions. Change it together with the code.
 
 ## v0.2 additions (global instruction pointers & `doctor`)
 

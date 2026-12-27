@@ -1,6 +1,6 @@
 # Skill Inheritance & Private Extensions
 
-> **Status: IMPLEMENTED (`v0.3.0-dev`).**
+> **Status: IMPLEMENTED (`v0.3.0`).**
 > Implemented in `src/source.js` alongside selectable built-in packs (`catalog.json`). Custom `--source` directories without `source.json` keep exact v0.2 replacement behaviour.
 
 ## 1. Problem and verified baseline
@@ -132,7 +132,7 @@ Validation rules (fail closed with `UsageError` before planning changes):
 
 ### 3.5 Links, copies, ephemeral sources, adapters, budgets, and scope boundaries
 
-- **Per-origin link vs. copy (`--skills auto`):** `isEphemeralSource` is evaluated **per skill origin** (`packageRoot` vs `sourceRoot`) rather than once globally. Example: running `npx agent-harness-kit apply --source ~/my-context --skills auto` copies bundled inherited skills (since `packageRoot` is inside `_npx` / `node_modules`) while still linking private skills from `~/my-context/skills` (a stable path).
+- **Per-origin link vs. copy (`--skills auto`):** `isEphemeralSource` is evaluated **per skill origin** (`packageRoot` vs `sourceRoot`) rather than once globally. Example: running `npx harness-kit apply --source ~/my-context --skills auto` copies bundled inherited skills (since `packageRoot` is inside `_npx` / `node_modules`) while still linking private skills from `~/my-context/skills` (a stable path).
 - **Multi-origin recognition (`skillState` & `.agent-harness-kit.json`):**
   - `skillState` checks whether an existing link points to **any** active origin for that skill name (bundled or custom source) rather than a single `sourceSkillsDir`.
   - Copy markers (`.agent-harness-kit.json`) remain backwards compatible (`{ generatedBy, skill, files }`) and optionally include `{ origin, sourceDigest }` so `doctor` can verify provenance without reading private source content when `--source` is omitted.
