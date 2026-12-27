@@ -2,7 +2,7 @@
 
 One modular kit for building past Prompt #2: best-value agent routing, outcome-driven delivery briefs, portable skills, and safety diagnostics across AI coding harnesses.
 
-> **Status: v0.3.0 in development.** Selectable packs (`routing`, `delivery`, `memory`, `utilities`), opt-in custom-source skill inheritance (`source.json`), global instruction pointer sync, read-only `doctor` audit, and adapters for five harnesses (Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent) are built and tested on Windows, macOS and Linux. See [docs/DELIVERY-GUIDE.md](docs/DELIVERY-GUIDE.md) for a plain-English walkthrough and [docs/DESIGN.md](docs/DESIGN.md) for the full design.
+> **Status: v0.3.0.** Selectable packs (`routing`, `delivery`, `memory`, `utilities`), opt-in custom-source skill inheritance (`source.json`), global instruction pointer sync, read-only `doctor` audit, and adapters for five harnesses (Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent) are built and tested on Windows, macOS and Linux. See [docs/DELIVERY-GUIDE.md](docs/DELIVERY-GUIDE.md) for a plain-English walkthrough and [docs/DESIGN.md](docs/DESIGN.md) for the full design.
 
 ## Why this exists: getting past the "Prompt #3 Wall"
 
@@ -66,6 +66,8 @@ Read and follow SETUP-PROMPT.md from https://github.com/David-SalasAI/agent-harn
 
 [SETUP-PROMPT.md](SETUP-PROMPT.md) makes the agent check Node.js, get the kit, offer a trial in a scratch folder, detect your harnesses, ask about models, show a plan and apply it only after your yes. It drives the same command line described under Usage and writes nothing itself.
 
+Bootstrapping a new GitHub repository and Projects v2 board? Copy [docs/PROJECT-BOOTSTRAP-PROMPT.md](docs/PROJECT-BOOTSTRAP-PROMPT.md).
+
 ## Usage
 
 Requires Node.js 22 or later. No runtime dependencies. Until the package is published, run it from a clone:
@@ -77,7 +79,7 @@ node bin/agent-harness-kit.js doctor       # read-only audit of pointers, token 
 node bin/agent-harness-kit.js uninstall    # show what would be removed; add --apply to remove it
 ```
 
-Once published, the same commands run as `npx agent-harness-kit plan`.
+Once published to npm as `harness-kit`, the same commands run as `npx harness-kit plan` (or run directly from GitHub today via `npx github:David-SalasAI/agent-harness-kit plan`).
 
 | Option | Effect |
 |---|---|
