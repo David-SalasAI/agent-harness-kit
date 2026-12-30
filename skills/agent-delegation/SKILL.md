@@ -87,6 +87,7 @@ Only the main session commits, merges and pushes, one at a time, under the repos
 | GitHub Copilot | Each role's file pins its tier's model (an unavailable model falls back to the session's); the user may name a model in the prompt. Effort is not documented for the CLI | Auto, and Fusion where offered, choose per task and override pins; users who prefer them map every Copilot tier to none |
 | Antigravity | Plugin subagents take `flash`, `pro` or `inherit`; no effort setting | The Orchestrator pairs a planner and an executor model for the main session, set in the model picker |
 | Hermes Agent | With the advanced-delegation plugin, one route per role (model and effort); without it, one global delegation model | None by default |
+| Freehand | No subagent tool: start each role as a process, `freehand --model <model> --effort <effort> --json -p "/<role> <brief>"`, with the model and effort from the front matter of `commands/<role>.md` in the Freehand home (no `model` line: leave out `--model`). Read `status` and `summary` in the last `--json` event (`result`), not the exit code: a declined turn also exits 0. A folder not trusted in Freehand runs without its AGENTS.md and skills, so put what matters in the brief | None |
 
 ## Billing
 

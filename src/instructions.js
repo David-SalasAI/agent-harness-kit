@@ -1,5 +1,5 @@
 // Global user-scope instruction pointers: Claude Code (@-import preserving trailing notes) and file symlinks for Codex,
-// Copilot and Antigravity. Never overwrites a foreign regular file without --replace-copies, and never replaces a link
+// Copilot, Antigravity and Freehand. Never overwrites a foreign regular file without --replace-copies, and never replaces a link
 // pointing elsewhere.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,7 +11,8 @@ function timestampSuffix(now = new Date()) {
   return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
 }
 
-function uniqueBackupPath(target) {
+/** An unused `<file>.bak-<timestamp>` path; also used for the settings file in src/hooks.js. */
+export function uniqueBackupPath(target) {
   const base = `${target}.bak-${timestampSuffix()}`;
   if (inspect(base) === null) return base;
   for (let i = 1; i < 100; i += 1) {
@@ -19,6 +20,14 @@ function uniqueBackupPath(target) {
     if (inspect(candidate) === null) return candidate;
   }
   throw new Error(`could not pick an unused backup path for ${target}`);
+}
+
+/** The error for a file symlink that could not be created, with what to do about it on Windows. */
+export function symlinkError(error) {
+  const hint = process.platform === 'win32' && error?.code === 'EPERM'
+    ? ' Turn on Windows Developer Mode (Settings > System > For developers) or run elevated.'
+    : '';
+  return new Error(`could not create symlink (${error.code ?? error.message}).${hint}`);
 }
 
 export function resolveInstructionsSource(sourceRoot, explicitPath, cwd, { requiredForMissing = true } = {}) {
@@ -148,7 +157,7 @@ export function planInstructions(ctx, actions) {
       continue;
     }
 
-    // symlink mode (Codex, Copilot, Antigravity)
+    // symlink mode (Codex, Copilot, Antigravity, Freehand)
     if (info.state === 'absent') {
       actions.push({ ...base, op: 'link', detail: `symlink -> ${sourcePath}` });
     } else if (info.state === 'our-link') {
@@ -228,9 +237,6 @@ export function executeInstruction(action, ctx) {
     if (backupPath) {
       try { fs.copyFileSync(backupPath, action.path); fs.rmSync(backupPath); } catch { /* keep backup if restore fails */ }
     }
-    const hint = process.platform === 'win32' && error?.code === 'EPERM'
-      ? ' Turn on Windows Developer Mode (Settings > System > For developers) or run elevated.'
-      : '';
-    throw new Error(`could not create symlink (${error.code ?? error.message}).${hint}`);
+    throw symlinkError(error);
   }
 }

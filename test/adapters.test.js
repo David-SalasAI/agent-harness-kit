@@ -637,14 +637,14 @@ test('project scope: Hermes named with --harness is a usage error, and nothing i
 test('absent homes are skipped by default; a shared skills folder is kept only for installed, unselected readers', (t) => {
   const { home } = sandbox(t, ['.codex']);
   const result = cli(home, ['apply']);
-  assert.deepEqual(result.ops('skip').map((action) => action.name).sort(), ['antigravity', 'claude', 'copilot', 'hermes']);
+  assert.deepEqual(result.ops('skip').map((action) => action.name).sort(), ['antigravity', 'claude', 'copilot', 'freehand', 'hermes']);
   assert.ok(!fs.existsSync(path.join(home, '.gemini')) && !fs.existsSync(path.join(home, '.hermes')));
   const skills = path.join(home, '.agents', 'skills', 'agent-delegation');
   // Named explicitly, codex alone does not remove the folder its unselected readers also use.
   const kept = cli(home, ['uninstall', '--apply', '--harness', 'codex']);
   assert.match(kept.actions.find((action) => action.kind === 'skill').detail, /also serves copilot, hermes, which are not selected$/);
   assert.ok(fs.existsSync(skills));
-  // A plain uninstall: Antigravity, Hermes, Claude Code and Copilot are skipped as not installed and no longer keep it.
+  // A plain uninstall: Antigravity, Hermes, Freehand, Claude Code and Copilot are skipped as not installed and no longer keep it.
   const plain = cli(home, ['uninstall', '--apply']);
   assert.equal(plain.code, 0, plain.err);
   assert.deepEqual(plain.actions.filter((action) => action.kind === 'skill').map((action) => action.op), SKILLS.map(() => 'remove'));
