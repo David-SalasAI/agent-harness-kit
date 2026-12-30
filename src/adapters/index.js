@@ -17,7 +17,7 @@
 //   globalInstructions { file, mode, maxChars? } where file is relative to the harness home and mode is 'symlink' or
 //                   'claude-import'; maxChars is where the harness cuts the file off (doctor warns)
 //   readsWhenInstalled  true: while unselected, it keeps a shared skills folder on uninstall only when its home exists, or
-//                   at project scope its agents folder in the project
+//                   at project scope its agents folder in the project holds something
 //   roleProblem(roleName) -> why this harness cannot use a role of that name (the plan skips it), or null
 //   hooks           { configFile, dir, events, blocking } for a harness that loads hooks only from its own JSON settings file
 //                   (Freehand): <source>/hooks/<id>/<event>.* is linked into <home>/<dir> and registered in

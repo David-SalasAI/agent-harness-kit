@@ -601,7 +601,7 @@ test('an entry of the kit for another home is replaced, removed and reported onl
     assert.deepEqual(JSON.parse(read(box.config)).hooks, { pre_bash: [entry, kitEntry(box, 'pre_bash.sh')] });
     const { hooks, warnings } = cli(box, ['doctor']).data;
     assert.deepEqual(hooks[0].registered.map((item) => item.path), [path.join(box.links, 'pre_bash.sh')], 'only this home\'s own');
-    assert.equal(warnings.filter((text) => text.includes(`hook pre_bash: an entry runs a file that is not the kit's: ${file}. `) && /It is in another home/.test(text)).length, status === 'ok' ? 1 : 0);
+    assert.equal(warnings.filter((text) => text.includes(`hook pre_bash: an entry runs a file in another home: ${file}. `) && /Remove the entry if this home/.test(text)).length, status === 'ok' ? 1 : 0);
     assert.equal(cli(box, ['uninstall', '--apply']).code, 0);
     assert.deepEqual(JSON.parse(read(box.config)).hooks, { pre_bash: [entry] });
     fs.rmSync(file, { recursive: true });
@@ -836,7 +836,11 @@ test('a kit entry whose link the user replaced by a file of their own stays regi
   const { code, data } = cli(box, ['doctor']);
   assert.equal(code, 0);
   assert.deepEqual(data.hooks[0].registered, []);
-  assert.equal(data.warnings.filter((warning) => /hook pre_bash: an entry runs a file that is not the kit's: .*move that file away and run apply/.test(warning)).length, 1);
+  const about = (warnings) => warnings.filter((warning) => /hook pre_bash: an entry runs a file that is not the kit's: /.test(warning));
+  assert.deepEqual(about(data.warnings).map((warning) => /move that file away and run apply, both outside Freehand/.test(warning)), [true]);
+  // Without such a hook in the source there is nothing to put in its place.
+  fs.rmSync(path.join(box.source, 'hooks'), { recursive: true });
+  assert.deepEqual(about(cli(box, ['doctor']).data.warnings).map((warning) => /run apply/.test(warning)), [false]);
 });
 
 test('uninstall keeps a link when the settings can no longer be read', (t) => {
@@ -870,12 +874,13 @@ test('uninstalling the other harnesses keeps the shared skills for Freehand only
 });
 
 test('project scope: uninstalling the other harnesses keeps the shared skills only when the project has Freehand commands', (t) => {
-  for (const state of ['no folder', 'an empty folder', 'a command']) {
-    const installed = state === 'a command';
+  for (const state of ['no folder', 'an empty folder', 'a command', 'not a folder']) {
+    const installed = ['a command', 'not a folder'].includes(state);
     const box = sandbox(t);
     const project = path.join(box.root, 'repo');
-    fs.mkdirSync(state === 'no folder' ? project : path.join(project, '.freehand', 'commands'), { recursive: true });
-    if (installed) write(path.join(project, '.freehand', 'commands', 'mine.md'), 'Do it.\n');
+    const commands = path.join(project, '.freehand', 'commands');
+    fs.mkdirSync(state === 'an empty folder' ? commands : project, { recursive: true });
+    if (installed) write(state === 'a command' ? path.join(commands, 'mine.md') : commands, 'Do it.\n');
     let printed = '';
     const others = (...args) => run([...args, '--scope', 'project', '--project', project, '--harness', 'claude,codex,copilot,antigravity', '--source', box.source, '--home', box.home, '--json'], {
       env: {}, osHome: box.home, cwd: box.home, stdout: (text) => { printed += text; }, stderr: (text) => { printed += text; },

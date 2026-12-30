@@ -398,8 +398,12 @@ export function auditHooks(adapter, home, sourceRoot) {
         const effect = blocks ? ` ${adapter.title} blocks every command until this is fixed.` : '';
         errors.push(`${adapter.title} hook ${event} is registered but its file is ${status}: ${file}.${effect}`);
       } else if (!isKits) {
-        const next = isIn(file, dir) ? 'To use the kit\'s hook instead, move that file away and run apply.' : 'It is in another home: remove the entry if this one should not run it.';
-        warnings.push(`${adapter.title} hook ${event}: an entry runs a file that is not the kit's: ${file}. The kit does not check or change it. ${next}`);
+        const isHere = isIn(file, dir);
+        let next = '';
+        if (!isHere) next = ' Remove the entry if this home should not run it.';
+        // Between the two steps the hook is missing, and Freehand would refuse the second.
+        else if (shipped.some((hook) => hook.event === event)) next = ` To use the source's hook instead, move that file away and run apply, both outside ${adapter.title}.`;
+        warnings.push(`${adapter.title} hook ${event}: an entry runs a file ${isHere ? 'that is not the kit\'s' : 'in another home'}: ${file}. The kit does not check or change it.${next}`);
       }
     }
   }
