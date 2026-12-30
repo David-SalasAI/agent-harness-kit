@@ -45,7 +45,8 @@ Options
   --config <file>           the override file (default: see docs/DESIGN.md; also AGENT_HARNESS_KIT_CONFIG)
   --set <path=value>        override one setting for this run, repeatable, for example
                             --set harnesses.claude.models.top=opus  --set roles.implementer.tier=top
-  --source <dir>            a folder with your own roles/, skills/ and optional global/AGENTS.md instead of the built-in ones
+  --source <dir>            a folder with your own roles/, skills/ and optional global/AGENTS.md instead of the built-in ones;
+                            hooks in its hooks/freehand/ are linked and registered in Freehand's config.json (user scope)
   --home <dir>              use this folder instead of your home folder (also AGENT_HARNESS_KIT_HOME)
 ${allAdapters.map((a) => `  --${a.id}-home <dir>`.padEnd(28) + `${a.title} home (default: ${a.defaultHomeHint?.(platform) ?? `~/${a.homeDirName}`}${a.homeEnv ? `, or ${a.homeEnv}` : ''})`).join('\n')}
   --agents-skills-dir <dir> the skills folder shared by several harnesses (default: ~/.agents/skills)
@@ -53,6 +54,7 @@ ${allAdapters.map((a) => `  --${a.id}-home <dir>`.padEnd(28) + `${a.title} home 
   --help, --version
 
 Nothing is overwritten or removed unless this kit generated it (or --replace-copies backs up a regular instruction file first).
+Only a source with Freehand hooks changes a harness's settings file: its hook entries alone, after a timestamped backup.
 An explicit model or effort instruction in your prompt always wins over the generated agent files.
 `;
 
@@ -195,11 +197,11 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
   const roles = command === 'uninstall' || !resolved.installRoles ? [] : loadRoles(path.join(sourceRoot, 'roles'), allAdapters);
   const locations = {};
   for (const adapter of allAdapters) {
-    locations[adapter.id] = adapter.locations({ scope, home: paths.homes[adapter.id], project: paths.project, agentsSkillsDir: paths.agentsSkillsDir });
+    locations[adapter.id] = adapter.locations({ scope, home: paths.homes[adapter.id], project: paths.project, agentsSkillsDir: paths.agentsSkillsDir, userHome: paths.home });
   }
   const ctx = {
     adapters, allAdapters, notInstalled, roles, settings, locations, skillsMode, requestedSkillsMode: requested, copyReason,
-    scope, homes: paths.homes,
+    scope, homes: paths.homes, sourceRoot,
     instructionsSource: instructionsInfo?.path ?? null,
     replaceCopies: options['replace-copies'] === true,
     sourceSkillsDir: path.join(sourceRoot, 'skills'),
@@ -245,6 +247,7 @@ function render(run, results, applied, command) {
     const next = {
       agent: `${titles} agents`, plugin: `${titles} plugin`, skill: `Skills for ${titles}`,
       instructions: `Global instructions for ${titles}`,
+      hook: `Hooks for ${titles}`,
       staging: `Left over from an interrupted run (skills for ${titles})`, harness: 'Harnesses',
     }[action.kind];
     if (next !== heading) lines.push('', heading = next);

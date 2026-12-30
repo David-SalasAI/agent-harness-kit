@@ -3,8 +3,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertPlainSourceEntry, hashFile, walk } from './files.js';
+import { assertPlainSourceEntry, hashFile, renameWithRetry, walk } from './files.js';
 import { KIT, SKILL_MARKER_FILE } from './format.js';
+import { executeHook } from './hooks.js';
 import { executeInstruction } from './instructions.js';
 import {
   PLUGIN_MANIFEST, STAGING_LOCK_NAME, agentFileState, inspect, lockHolder, pluginBlock, pluginManifestState, removeItem, samePath, skillState,
@@ -145,32 +146,11 @@ function lockStagingFolders(changes) {
  * replaces it. The check leaves only the moment between it and the rename.
  */
 function renameInto(from, to) {
-  for (let attempt = 0; ; attempt += 1) {
+  renameWithRetry(from, to, () => {
     if (inspect(to) !== null) {
       throw Object.assign(new Error(`something is now at ${to}; nothing was overwritten`), { code: 'EEXIST' });
     }
-    try {
-      fs.renameSync(from, to);
-      return;
-    } catch (error) {
-      if (!isTransientRenameError(error) || attempt >= RENAME_RETRY_MS.length) throw error;
-      pause(RENAME_RETRY_MS[attempt]);
-    }
-  }
-}
-
-/**
- * On Windows a folder cannot be renamed while any file in it is open, and a scanner or indexer briefly opens files
- * just written. A failed rename moves nothing, so it is retried a few times (about 0.3 s in all) before it counts.
- */
-const RENAME_RETRY_MS = [10, 20, 40, 80, 160];
-
-function isTransientRenameError(error) {
-  return process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes(error?.code);
-}
-
-function pause(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  });
 }
 
 /** Creates a link at `target`. The system refuses (EEXIST) when anything is there, so nothing is ever replaced. */
@@ -363,6 +343,7 @@ function executeOne(action, ctx) {
   }
   if (action.kind === 'staging') return removeStaged(action, ctx);
   if (action.kind === 'instructions') return executeInstruction(action, ctx);
+  if (action.kind === 'hook') return executeHook(action);
   return executeSkill(action, ctx);
 }
 

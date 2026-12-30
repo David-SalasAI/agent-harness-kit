@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adapters as allAdapters } from './adapters/index.js';
 import { UsageError } from './errors.js';
+import { auditHooks } from './hooks.js';
 import { instructionState, resolveInstructionsSource } from './instructions.js';
 import { auditClaudeAutoMemory, auditMcpMemorySplitBrain, auditMemoryStore } from './memory.js';
 import { inspect, realPath, samePath, skillState } from './ownership.js';
@@ -246,6 +247,23 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
     else if (instructionsPath && status === 'absent') warnings.push(`${adapter.title} has no global instructions pointer at ${target}`);
     else if (instructionsPath && status === 'regular-file') warnings.push(`${adapter.title} uses a regular file copy instead of a pointer: ${target}`);
     else if (instructionsPath && (status === 'other-link' || status === 'wrong-target')) warnings.push(`${adapter.title} points to a different instructions file (${st.resolved ?? st.imported}): ${target}`);
+
+    const { maxChars } = adapter.globalInstructions;
+    const read = [target, instructionsPath].find((file) => file && isRegularTarget(file));
+    if (maxChars && read) {
+      const chars = [...measureTextFile(read).raw.replaceAll('\r\n', '\n')].length;
+      if (chars > maxChars) warnings.push(`${adapter.title} reads only the first ${maxChars} characters of its instructions file; this one has ${chars}: ${read}`);
+    }
+  }
+
+  // Hooks registered in a harness's own settings file (Freehand)
+  const hooks = [];
+  for (const adapter of selectedAdapters) {
+    if (!adapter.hooks) continue;
+    const audit = auditHooks(adapter, paths.homes[adapter.id], sourceRoot);
+    hooks.push(audit.report);
+    warnings.push(...audit.warnings);
+    errors.push(...audit.errors);
   }
 
   // Skills health across installed skill folders
@@ -254,7 +272,7 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
   const allowedSourceDirs = resolved.allowedSourceDirs;
   const checkedDirs = [];
   for (const adapter of selectedAdapters) {
-    const loc = adapter.locations({ scope: 'user', home: paths.homes[adapter.id], project: paths.project, agentsSkillsDir: paths.agentsSkillsDir });
+    const loc = adapter.locations({ scope: 'user', home: paths.homes[adapter.id], project: paths.project, agentsSkillsDir: paths.agentsSkillsDir, userHome: paths.home });
     const dir = realPath(loc.skillsDir);
     if (checkedDirs.some((seen) => samePath(seen, dir))) continue;
     const stat = inspect(dir);
@@ -299,7 +317,7 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
   let antigravity = null;
   const agy = selectedAdapters.find((a) => a.id === 'antigravity');
   if (agy) {
-    const loc = agy.locations({ scope: 'user', home: paths.homes.antigravity, project: paths.project, agentsSkillsDir: paths.agentsSkillsDir });
+    const loc = agy.locations({ scope: 'user', home: paths.homes.antigravity, project: paths.project, agentsSkillsDir: paths.agentsSkillsDir, userHome: paths.home });
     antigravity = antigravityBudget(loc.pluginDir, sourceSkills, sourceRoot);
     if (antigravity.startupTokens > ANTIGRAVITY_ERROR_TOKENS) {
       errors.push(`Antigravity startup customization estimate (${antigravity.startupTokens} tokens) is near/above the 20,000-token ceiling.`);
@@ -416,6 +434,7 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
     skillProvenance,
     availableBundledSkills: resolved.availableBundledSkills,
     pointers,
+    hooks,
     skillsHealth,
     antigravity,
     repos,
@@ -439,6 +458,10 @@ export function renderDoctor(report) {
   if (report.pointers.length) {
     lines.push('', 'Global instruction pointers');
     for (const p of report.pointers) lines.push(`  ${p.status.padEnd(14)} ${p.title}: ${p.path}`);
+  }
+  if (report.hooks.some((h) => h.registered.length)) {
+    lines.push('', 'Registered hooks');
+    for (const h of report.hooks) for (const r of h.registered) lines.push(`  ${r.status.padEnd(14)} ${h.title} ${r.event}: ${r.path}`);
   }
   if (report.antigravity) {
     const a = report.antigravity;

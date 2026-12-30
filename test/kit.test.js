@@ -24,9 +24,10 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROLES = ['architect', 'implementer', 'researcher', 'reviewer', 'runner'];
 const SKILLS = ['agent-delegation', 'cross-harness-memory', 'delivery-brief', 'engineering-handoffs', 'research-and-documents', 'youtube-transcript'];
 const HOMES = ['.claude', '.codex', '.copilot'];
-// The tests in this file predate the Antigravity and Hermes adapters (test/adapters.test.js); they act on the original three.
+// The tests in this file predate the Antigravity, Hermes and Freehand adapters (test/adapters.test.js, test/freehand.test.js); they act on the original three.
 const ORIGINAL_HARNESSES = 'claude,codex,copilot';
-// Uninstall selects every harness, because the skills folders also serve the newer ones and are kept for an unselected reader.
+// Uninstall selects every harness, because the skills folders also serve the newer ones and are kept for an unselected reader
+// (Freehand is left out: it is a reader only when its home exists).
 const ALL_HARNESSES = 'claude,codex,copilot,antigravity,hermes';
 
 /** Removes a scratch folder: every link inside it first (never followed), then the rest. */
@@ -702,17 +703,17 @@ test('at user scope a harness without a home folder is skipped unless named with
   const empty = cli(home, ['plan', '--no-default-harness']);
   assert.equal(empty.code, 0);
   assert.deepEqual(empty.actions.map((action) => [action.op, action.kind, action.name]),
-    ['claude', 'codex', 'copilot', 'antigravity', 'hermes'].map((id) => ['skip', 'harness', id]));
+    ['claude', 'codex', 'copilot', 'antigravity', 'hermes', 'freehand'].map((id) => ['skip', 'harness', id]));
   for (const action of empty.actions) assert.equal(action.detail, 'skipped: not installed (name it with --harness to install anyway)');
   assert.deepEqual(allFiles(home), []);
 
   fs.mkdirSync(path.join(home, '.codex'));
   const partial = cli(home, ['apply', '--no-default-harness']);
-  assert.deepEqual(partial.ops('skip').map((action) => action.name), ['claude', 'copilot', 'antigravity', 'hermes']);
+  assert.deepEqual(partial.ops('skip').map((action) => action.name), ['claude', 'copilot', 'antigravity', 'hermes', 'freehand']);
   assert.ok(fs.existsSync(path.join(home, '.codex', 'agents', 'runner.toml')));
   assert.ok(fs.existsSync(path.join(home, '.agents', 'skills', 'agent-delegation')));
   assert.ok(!fs.existsSync(path.join(home, '.claude')) && !fs.existsSync(path.join(home, '.copilot')));
-  // Copilot and Hermes also read the shared skills folder, but none is installed: a plain uninstall
+  // Copilot, Hermes and Freehand also read the shared skills folder, but none is installed: a plain uninstall
   // removes the skills there instead of keeping them for harnesses that are absent.
   const plain = cli(home, ['uninstall', '--apply', '--no-default-harness']);
   assert.equal(plain.code, 0, plain.err);
@@ -1631,8 +1632,8 @@ test('--json lists every harness with its home and whether it was selected or sk
   const { home } = sandbox(t, { homes: ['.claude'] });
   const { out } = cli(home, ['plan', '--no-default-harness']);
   const report = JSON.parse(out).harnesses;
-  assert.deepEqual(report.map((entry) => entry.id), ['claude', 'codex', 'copilot', 'antigravity', 'hermes']);
+  assert.deepEqual(report.map((entry) => entry.id), ['claude', 'codex', 'copilot', 'antigravity', 'hermes', 'freehand']);
   assert.equal(report.find((entry) => entry.id === 'claude').status, 'selected');
-  for (const id of ['codex', 'copilot', 'antigravity', 'hermes']) assert.equal(report.find((entry) => entry.id === id).status, 'not-installed');
+  for (const id of ['codex', 'copilot', 'antigravity', 'hermes', 'freehand']) assert.equal(report.find((entry) => entry.id === id).status, 'not-installed');
   assert.ok(report.every((entry) => typeof entry.home === 'string' && entry.home.startsWith(home)));
 });

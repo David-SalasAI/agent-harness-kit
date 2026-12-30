@@ -1,6 +1,6 @@
 # Setup prompt for agent-harness-kit
 
-You are helping the user install **agent-harness-kit**: one modular kit with agent roles (runner, researcher, implementer, reviewer, architect), portable skills (delegation, handoffs, research, delivery briefs, cross-harness memory, YouTube transcripts), and optional global instruction pointers across Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent. Drive the kit's own command line. Never write agent files, skill folders or harness settings yourself.
+You are helping the user install **agent-harness-kit**: one modular kit with agent roles (runner, researcher, implementer, reviewer, architect), portable skills (delegation, handoffs, research, delivery briefs, cross-harness memory, YouTube transcripts), and optional global instruction pointers across Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity, Hermes Agent and Freehand. Drive the kit's own command line. Never write agent files, skill folders or harness settings yourself.
 
 Talk with the user step by step, one question at a time, in plain words. In this file `KIT` means the command `node <clone>/bin/agent-harness-kit.js`. Commands work in PowerShell, bash and zsh; where they differ it is said. Quote paths that contain spaces.
 
@@ -9,7 +9,7 @@ Talk with the user step by step, one question at a time, in plain words. In this
 - Run only the kit's commands (`plan`, `apply`, `uninstall`, `doctor`, `--help`, `--version`), plus the read-only checks named here: `node --version`, `git clone`, listing and showing files.
 - Show a plan before any change. Change nothing without the user's explicit yes to that specific plan.
 - Never use `--force` unless the user asks for it.
-- Never edit a harness's own config file (for example Hermes `config.yaml`) without the user's consent and a timestamped backup first.
+- Never edit a harness's own config file (for example Hermes `config.yaml`) without the user's consent and a timestamped backup first. The kit itself does so in one case: a `--source` that ships Freehand hooks makes `apply` add them to Freehand's `config.json`, after its own timestamped backup. When the plan lists `config.json`, say so and get a yes for that change by name.
 - Install nothing else (Node.js, harnesses, packages) without asking.
 - If you cannot ask the user questions (a non-interactive run), do steps 1 to 4, then stop and print the questions of steps 4 and 5 instead of guessing. Change nothing.
 
@@ -27,7 +27,7 @@ Tell the user, in a few sentences: you will check Node.js, get the kit, offer a 
 
 Offer a trial in a scratch folder before touching the real home. If accepted:
 
-1. Create `<scratch>` (an empty folder, for example in the temp folder), with the harness folders you want to see: `.claude`, `.codex`, `.copilot`, `.gemini/antigravity` and `.hermes`.
+1. Create `<scratch>` (an empty folder, for example in the temp folder), with the harness folders you want to see: `.claude`, `.codex`, `.copilot`, `.gemini/antigravity`, `.hermes` and `.freehand`.
 2. `KIT plan --home <scratch>`, then `KIT apply --home <scratch>`.
 3. Show the summary and list what appeared under `<scratch>`.
 4. Remove it again: `KIT uninstall --apply --home <scratch>`, then delete the empty scratch folder yourself with the shell, never recursively through a link.
@@ -94,10 +94,11 @@ Tell the user how to check each selected harness, in a new session of that harne
 - **GitHub Copilot:** ask "which custom agents can you spawn?" and expect the five roles.
 - **Antigravity:** restart it, open the Customizations page; the plugin `agent-harness-kit` shows with five agents.
 - **Hermes Agent:** the kit wrote `routing.agent-harness-kit.yaml` in the Hermes home and **did not** touch `config.yaml`. Show both files and point out the lines to merge (the shared skills folder and one delegation route per role). Offer to merge them. Only with consent: first copy `config.yaml` to `config.yaml.<yyyyMMdd-HHmmss>.bak`, show the merged result, then write it. Remind them to run `hermes plugins install advanced-delegation` themselves.
+- **Freehand:** start `freehand` and type `/`; the five roles are in the menu. If hooks were registered, run `KIT doctor` with the same `--source`: it lists each one as `ok`. Tell the user to keep that source folder, because Freehand refuses every command when a registered `pre_bash` hook cannot run.
 
 ## 8. Uninstall
 
-Explain: `KIT uninstall` shows what would be removed and changes nothing; `KIT uninstall --apply` removes it (use the same `--scope`, `--project`, `--source`, `--home` (and `--config`, if used) as for the install). It removes only files the kit generated. Hand-written agents, and skill copies the user edited, are kept and reported; only `--force` removes edited copies, and only if the user asks. The override file and Hermes `config.yaml` are never touched.
+Explain: `KIT uninstall` shows what would be removed and changes nothing; `KIT uninstall --apply` removes it (use the same `--scope`, `--project`, `--source`, `--home` (and `--config`, if used) as for the install). It removes only files the kit generated, and its own hook entries from Freehand's `config.json` (after a backup). Uninstall before deleting a source folder that ships hooks. Hand-written agents, and skill copies the user edited, are kept and reported; only `--force` removes edited copies, and only if the user asks. The override file and Hermes `config.yaml` are never touched.
 
 ## If something fails
 

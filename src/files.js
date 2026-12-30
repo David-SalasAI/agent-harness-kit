@@ -19,6 +19,27 @@ export function walk(dir, prefix = '') {
   return entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
+/**
+ * On Windows a file, or a folder with any file in it, cannot be renamed while it is open, and a scanner or indexer
+ * briefly opens files just written. A failed rename moves nothing, so it is retried a few times (about 0.3 s in all)
+ * before it counts. `check` runs before every attempt and throws when the rename is no longer allowed.
+ */
+const RENAME_RETRY_MS = [10, 20, 40, 80, 160];
+
+export function renameWithRetry(from, to, check) {
+  for (let attempt = 0; ; attempt += 1) {
+    check?.();
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (error) {
+      const transient = process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes(error?.code);
+      if (!transient || attempt >= RENAME_RETRY_MS.length) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RENAME_RETRY_MS[attempt]);
+    }
+  }
+}
+
 const CHUNK = 64 * 1024;
 const CR = 0x0d;
 const LF = 0x0a;

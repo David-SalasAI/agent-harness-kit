@@ -7,13 +7,21 @@
 //   homeDirName     the home folder's name under the user's home directory
 //   agentExtension  file extension of an agent file; the file is <role><agentExtension>
 //   roleKeys        role front matter keys it accepts, written in the role source as <id>-<key>
-//   locations({ scope, home, project, agentsSkillsDir }) -> { agentsDir, skillsDir, extraSkillsDirs? }
+//   locations({ scope, home, project, agentsSkillsDir, userHome }) -> { agentsDir, skillsDir, extraSkillsDirs? }
+//                   userHome is the user's home folder, for a harness whose folders depend on whether its home is the default;
 //                   skillsDir is where the kit installs skills for this harness; extraSkillsDirs (optional) lists other
 //                   skills folders the harness also reads, so they are kept while it is not being uninstalled
 //   render({ role, model, effort }) -> file text; model and effort are null when not to be written
 //   isGenerated(text, roleName) -> true only for a file this kit generated for exactly that role
 // Optional:
-//   globalInstructions { file, mode } where file is relative to the harness home and mode is 'symlink' or 'claude-import'
+//   globalInstructions { file, mode, maxChars? } where file is relative to the harness home and mode is 'symlink' or
+//                   'claude-import'; maxChars is where the harness cuts the file off (doctor warns)
+//   readsWhenInstalled  true: while unselected, it keeps a shared skills folder on uninstall only when its home exists, or
+//                   at project scope its agents folder in the project holds something
+//   roleProblem(roleName) -> why this harness cannot use a role of that name (the plan skips it), or null
+//   hooks           { configFile, dir, events, blocking } for a harness that loads hooks only from its own JSON settings file
+//                   (Freehand): <source>/hooks/<id>/<event>.* is linked into <home>/<dir> and registered in
+//                   <home>/<configFile>; blocking lists the events whose failing hook stops commands (src/hooks.js)
 //   installMarkers  folders inside the home, one of which must exist for the harness to count as installed when the home
 //                   was not named by --<id>-home (Antigravity: ~/.gemini alone is also Gemini CLI's home)
 //   skillsMode      'copy': the harness loads only real skill folders, so its skills folder always gets copies, whatever
@@ -36,5 +44,6 @@ import codex from './codex.js';
 import copilot from './copilot.js';
 import antigravity from './antigravity.js';
 import hermes from './hermes.js';
+import freehand from './freehand.js';
 
-export const adapters = [claude, codex, copilot, antigravity, hermes];
+export const adapters = [claude, codex, copilot, antigravity, hermes, freehand];

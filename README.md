@@ -2,7 +2,7 @@
 
 One modular kit for building past Prompt #2: best-value agent routing, outcome-driven delivery briefs, portable skills, and safety diagnostics across AI coding harnesses.
 
-> **Status: v0.3.0.** Selectable packs (`routing`, `delivery`, `memory`, `utilities`), opt-in custom-source skill inheritance (`source.json`), global instruction pointer sync, read-only `doctor` audit, and adapters for five harnesses (Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity and Hermes Agent) are built and tested on Windows, macOS and Linux. See [docs/DELIVERY-GUIDE.md](docs/DELIVERY-GUIDE.md) for a plain-English walkthrough and [docs/DESIGN.md](docs/DESIGN.md) for the full design.
+> **Status: v0.3.0.** Selectable packs (`routing`, `delivery`, `memory`, `utilities`), opt-in custom-source skill inheritance (`source.json`), global instruction pointer sync, read-only `doctor` audit, and adapters for six harnesses (Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity, Hermes Agent and Freehand) are built and tested on Windows, macOS and Linux. See [docs/DELIVERY-GUIDE.md](docs/DELIVERY-GUIDE.md) for a plain-English walkthrough and [docs/DESIGN.md](docs/DESIGN.md) for the full design.
 
 ## Why this exists: getting past the "Prompt #3 Wall"
 
@@ -16,7 +16,7 @@ flowchart LR
   B --> C["3. Independent Inspection\n(Fresh reviewer tries to break it)"]
 ```
 
-- **Across harnesses.** Use the same roles, rules, and skills in Claude Code, Codex, Copilot, Antigravity, and Hermes Agent.
+- **Across harnesses.** Use the same roles, rules, and skills in Claude Code, Codex, Copilot, Antigravity, Hermes Agent, and Freehand.
 - **Within a harness.** Send each subtask to the role and tier with the best value and capability, stretching your subscription or lowering metered API spend.
 - **Pick only what you want.** Choose packs (`routing`, `delivery`, `memory`, `utilities`) at install time — or install all four (default).
 
@@ -48,7 +48,7 @@ If you build your own harness on a model API, it is metered. Give it an adapter 
 
 ## The approach
 
-- **Roles.** A small set of roles, each with one job: `runner` (scripted commands), `researcher` (sources and reading), `implementer` (changes to a settled design), `reviewer` (fresh-context review) and `architect` (design-first work). The runner and reviewer must not edit files. Claude Code and Antigravity enforce this: their agent files withhold the file-editing tools (Claude Code: Write and Edit; Antigravity: `edit_file` and `write_file`; both keep the shell). In Codex, Copilot and Hermes Agent the restriction is in the role's instructions only.
+- **Roles.** A small set of roles, each with one job: `runner` (scripted commands), `researcher` (sources and reading), `implementer` (changes to a settled design), `reviewer` (fresh-context review) and `architect` (design-first work). The runner and reviewer must not edit files. Claude Code and Antigravity enforce this: their agent files withhold the file-editing tools (Claude Code: Write and Edit; Antigravity: `edit_file` and `write_file`; both keep the shell). In Codex, Copilot, Hermes Agent and Freehand the restriction is in the role's instructions only.
 - **Tiers, not models.** Each role maps to a tier: light, mid, top, or *harness-chosen*. Each harness adapter maps tiers to its own model IDs in one data file, so a new model release means editing one line.
 - **Harness-chosen is a normal setting.** Some harnesses route models automatically (for example GitHub Copilot's automatic model selection, an opt-in there). An adapter can leave the model unpinned and let the harness decide.
 - **The user always wins.** An explicit model or effort instruction in the prompt overrides every role and default.
@@ -83,8 +83,8 @@ Once published to npm as `harness-kit`, the same commands run as `npx harness-ki
 
 | Option | Effect |
 |---|---|
-| `--harness claude,codex,copilot,antigravity,hermes` | The harnesses to act on. Default at user scope: those whose home folder exists (`~/.claude`, `~/.codex`, `~/.copilot`, `~/.gemini/antigravity` or `~/.gemini/config`, Hermes' home, or the folder their `--<id>-home` flag or environment variable names); the others are reported as "skipped: not installed". Naming a harness installs it even when its folder is absent. Default at project scope: all except Hermes Agent, which supports user scope only (naming it there is an error) |
-| `--scope user` or `--scope project` | Install for you (default), or into a repository so the roles travel with it (`--project <dir>`, default: the current folder) |
+| `--harness claude,codex,copilot,antigravity,hermes,freehand` | The harnesses to act on. Default at user scope: those whose home folder exists (`~/.claude`, `~/.codex`, `~/.copilot`, `~/.gemini/antigravity` or `~/.gemini/config`, Hermes' home, `~/.freehand`, or the folder their `--<id>-home` flag or environment variable names); the others are reported as "skipped: not installed". Naming a harness installs it even when its folder is absent. Default at project scope: all except Hermes Agent, which supports user scope only (naming it there is an error) |
+| `--scope user` or `--scope project` | Install for you (default), or into a repository so the roles travel with it (`--project <dir>`, default: the current folder). A default project run now also writes `.freehand/commands/` |
 | `--skills auto`, `link` or `copy` | Link skills where that is sound (a junction on Windows, a symbolic link elsewhere), otherwise copy. `auto` links only from a stable source: a source inside `node_modules`, a package cache or the temporary folder is copied. Antigravity always gets copies, because it skips linked skills |
 | `--packs <ids|all>` | Built-in packs to install, comma-separated (`routing`, `delivery`, `memory`, `utilities`, or `all`; default: all default packs in `catalog.json`) |
 | `--no-roles` | Do not install generated subagent role files (useful if you only want skills such as `delivery-brief`) |
@@ -94,14 +94,14 @@ Once published to npm as `harness-kit`, the same commands run as `npx harness-ki
 | `--force` | Also replace or remove skill copies you edited since they were installed. It acts only on the kit's own copy folders, including anything you added inside them; never on other files or folders |
 | `--config <file>` | The override file. Default: `%APPDATA%/agent-harness-kit/config.json` on Windows, `~/.config/agent-harness-kit/config.json` on macOS and Linux |
 | `--set <path=value>` | Override one setting for one run, for example `--set harnesses.claude.models.top=sonnet` |
-| `--source <dir>` | Use your own `roles/`, `skills/`, and optional `global/AGENTS.md` instead of the built-in ones |
-| `--instructions <file>` | Global instructions file to `@`-import (Claude Code) or symlink (Codex, Copilot, Antigravity) at user scope; defaults to `<source>/global/AGENTS.md` when present |
+| `--source <dir>` | Use your own `roles/`, `skills/`, and optional `global/AGENTS.md` instead of the built-in ones. Hooks in its `hooks/freehand/` are registered in Freehand (see the Freehand notes below) |
+| `--instructions <file>` | Global instructions file to `@`-import (Claude Code) or symlink (Codex, Copilot, Antigravity, Freehand) at user scope; defaults to `<source>/global/AGENTS.md` when present |
 | `--memory <file>` | Personal Markdown memory index for read-only `doctor` audits; defaults to `<source>/memory/MEMORY.md` when present |
 | `--replace-copies` | Back up existing non-kit regular global instruction files (`.bak-<timestamp>`) and replace them with pointers |
 | `--repo-roots <dirs>` | Workspace root folders for `doctor` to audit `AGENTS.md`/`CLAUDE.md` loops, line budgets, stale `.workflow` copies, repo memory stores, and Claude auto-memory hygiene |
 | `--home <dir>` | Use another folder in place of your home folder, for trying the tool out safely |
 
-A location flag or variable that is set but empty (`--home ''`, `--home=`, an empty `CODEX_HOME`) is an error, so a mistyped run never falls back to your real home folder.
+A location flag or variable that is set but empty (`--home ''`, `--home=`, an empty `CODEX_HOME` or `FREEHAND_HOME`) is an error, so a mistyped run never falls back to your real home folder.
 
 ### Choosing models
 
@@ -150,7 +150,7 @@ The kit installs six portable skills (grouped into selectable packs in [catalog.
 | `cross-harness-memory` | `memory` | Sharing 3-layer Markdown memory (`.agents/memory`, `.local/memory`, optional personal `memory/`) and mid-task `HANDOFF.md` switches across harnesses without MCP memory servers |
 | `youtube-transcript` | `utilities` | Extracting verbatim YouTube transcripts cleanly across harnesses with `youtube_transcript_api` or `yt-dlp` without polluting Git repos |
 
-Each harness reads them from its own place: Claude Code from `~/.claude/skills`; Codex, GitHub Copilot and Hermes Agent from the shared `~/.agents/skills` (Hermes through `skills.external_dirs`); Antigravity from copies inside the kit's plugin. At project scope the folders are `.claude/skills`, `.agents/skills` and the plugin's `skills/` (see [the locations table](docs/DESIGN.md#6-scope-and-locations)). Use `--packs` / `--include-skill` / `--exclude-skill` to pick built-in items, or `--source` with an optional `source.json` to inherit selected bundled skills alongside your private ones (see [docs/SKILL-INHERITANCE.md](docs/SKILL-INHERITANCE.md)).
+Each harness reads them from its own place: Claude Code from `~/.claude/skills`; Codex, GitHub Copilot, Hermes Agent and Freehand from the shared `~/.agents/skills` (Hermes through `skills.external_dirs`; Freehand from `<its home>/skills` when its home is not `~/.freehand`); Antigravity from copies inside the kit's plugin. At project scope the folders are `.claude/skills`, `.agents/skills` and the plugin's `skills/` (see [the locations table](docs/DESIGN.md#6-scope-and-locations)). Use `--packs` / `--include-skill` / `--exclude-skill` to pick built-in items, or `--source` with an optional `source.json` to inherit selected bundled skills alongside your private ones (see [docs/SKILL-INHERITANCE.md](docs/SKILL-INHERITANCE.md)).
 
 ## Harness support
 
@@ -161,6 +161,7 @@ Each harness reads them from its own place: Claude Code from `~/.claude/skills`;
 | GitHub Copilot | built | Subscription: monthly AI credits, priced per token (since June 2026) | Custom agents with a pinned model per role; Auto/Fusion opt-in (set every Copilot tier to `null`, below). For the Copilot CLI and Copilot in VS Code; project scope not yet confirmed by a real run in VS Code |
 | Google Antigravity | built: one plugin (plugin loading verified in the desktop app and the VS Code extension, 27 November 2026) | Subscription quota, separate for Gemini and for Claude and GPT models; optional paid credits beyond it | One plugin the kit owns, `~/.gemini/config/plugins/agent-harness-kit/` (user) or `.agents/plugins/agent-harness-kit/` (project), holding `plugin.json`, the subagents and copies of the skills. Each subagent has an explicit tool list derived from its role (enforced: the reviewer cannot edit), model `flash`, `pro` or `inherit`, no effort. You can turn the plugin off on Antigravity's Customizations page |
 | Hermes Agent | built: skills and routing config to merge | Mixed, per route: metered by default (OpenRouter), or a subscription sign-in where the provider supports one | Hermes has no file-defined agents. The kit writes one file, `routing.agent-harness-kit.yaml`, in the Hermes home for you to merge into `config.yaml`: the shared skills folder and one delegation route per role. It never edits `config.yaml` and installs nothing into Hermes. User scope only |
+| Freehand | built (from the v0.2.2 source, 30 December 2026; not yet confirmed by a live run) | Subscription sign-in, or metered with an API key | One slash command per role with its model and effort, the shared skills and the global `AGENTS.md`; user and project scope. A role runs as its own `freehand -p` process. Hooks from your own source are registered in `config.json`, with a backup |
 
 ### Antigravity and Hermes Agent notes
 
@@ -168,6 +169,14 @@ Each harness reads them from its own place: Claude Code from `~/.claude/skills`;
 - **Antigravity duplicates (known limitation).** In a project, Antigravity also reads `~/.agents/skills` and the project's `.agents/skills`. Where those hold real copies of the kit's skills (`--skills copy`, or a project-scope install for Codex and Copilot), Antigravity may list each skill twice. Links there, the default at user scope, do not cause this, because Antigravity skips them.
 - **Antigravity budget.** Antigravity loads at most 20,000 tokens of customization and drops skills that exceed it, so keep skill descriptions short. Add `antigravity-tools: read_file, run_command` (native names) to a role to override its derived tool list.
 - **Hermes Agent** routes per task through the official `advanced-delegation` plugin, which you install yourself (`hermes plugins install advanced-delegation`, Hermes 0.22.5 or newer). The generated file also carries a commented single-model fallback for use without the plugin. The default models are OpenRouter slugs: check them against your own OpenRouter model list, and in the tier table write `provider::model` (for example `openai-codex::gpt-6.2-sol`) to use another provider. The `session` tier writes no route, so the child inherits the session's model. On OpenRouter every route is metered: the default top tier (a frontier model) is billed per call at API prices, so lower it in your override file if cost matters more than capability for design-first work. OpenRouter's automatic router (`openrouter/auto`) is a possible harness-chosen setting, but it is untested and never a default.
+
+### Freehand notes
+
+- **Roles are commands.** [Freehand](https://github.com/microsoft/freehand) has no subagent tool. Each role is a slash command in `~/.freehand/commands/`, and a role runs as its own process: `freehand --model <model> --effort <effort> --json -p "/reviewer <brief>"`. The model and effort are in the command file's front matter for you to pass on; Freehand itself ignores them there. Read the `status` of the last `--json` event, because a turn the model declined still exits 0.
+- **Hooks are optional.** If your `--source` has a `hooks/freehand/` folder with files named after Freehand's events (for example `pre_bash.sh`), the kit links them into `~/.freehand/hooks/agent-harness-kit/` and registers them in `~/.freehand/config.json`. It first backs that file up as `config.json.bak-<timestamp>`, and changes only its own entries. The backup holds the same secrets as the original, so delete it when you no longer need it. Without such a folder the kit never adds anything to `config.json`; it only removes entries it registered earlier. A source in `node_modules`, a package cache or the temporary folder gets no hooks, because it may be deleted.
+- **Uninstall before you delete the source.** Freehand refuses every command when a `pre_bash` hook cannot run. If you move or delete the source folder, run `apply` with the new one, or `uninstall --apply`. After you move the Freehand home, run `apply` too: it replaces the entries that still name the old place. `doctor` reports a hook the kit registered whose file cannot run as an error.
+- **An entry you changed is yours.** Once you add an argument to an entry of the kit's, or change its path or event, the kit no longer changes or removes it. `apply` adds its own entry beside it, `uninstall` keeps the hook links while any entry of yours mentions `hooks/agent-harness-kit`, and `doctor` warns that it does not check that entry.
+- **Not yet confirmed by a live run.** The adapter follows the source of Freehand v0.2.2, read on 30 December 2026. Freehand runs on macOS and Linux and, as a preview, natively on Windows 10 and 11, where it runs commands and hooks in Git Bash. A hook on Windows must therefore be something Git Bash can run, such as a `.sh` file; a `.ps1` cannot be one. Freehand inside WSL has a home of its own: install the kit inside WSL for it.
 
 Model families such as Kimi are not harnesses. They enter through the tier tables of harnesses that accept other providers.
 
