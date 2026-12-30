@@ -144,14 +144,18 @@ function skillFolders(ctx) {
   return folders;
 }
 
+function isEmptyOrAbsent(dir) {
+  try { return fs.readdirSync(dir).length === 0; } catch (error) { return error.code === 'ENOENT'; }
+}
+
 function planSkills(ctx, actions, blocked) {
   // Harnesses can share a skills folder; plan each folder once, and uninstall it only when every reader is selected or
   // was skipped as not installed (its home is absent). A named --harness skips none, so there an unselected reader keeps
-  // the folder installed or not, except an adapter with readsWhenInstalled (Freehand): its home, or at project scope its
-  // agents folder in the project, must exist.
+  // the folder installed or not, except an adapter with readsWhenInstalled (Freehand): its home must exist, or at project
+  // scope its agents folder in the project must hold something (an uninstall leaves the empty folder).
   const selected = new Set(ctx.adapters.map((adapter) => adapter.id));
   const absent = ctx.allAdapters.filter((adapter) => adapter.readsWhenInstalled
-    && !fs.existsSync(ctx.scope === 'user' ? ctx.homes[adapter.id] : ctx.locations[adapter.id].agentsDir));
+    && (ctx.scope === 'user' ? !fs.existsSync(ctx.homes[adapter.id]) : isEmptyOrAbsent(ctx.locations[adapter.id].agentsDir)));
   const notInstalled = new Set([...(ctx.notInstalled ?? []), ...absent.map((adapter) => adapter.id)]);
   const allowedDirs = allowedSourceDirsOf(ctx);
   const resolved = ctx.uninstall ? [] : resolvedSkillsOf(ctx);

@@ -113,8 +113,10 @@ function kitFile(entry, event, dir, adapter) {
   return isKits ? file : null;
 }
 
-/** Whether an entry's command names the kit's hooks folder, of any home and in any spelling: it may run a file in it. */
-const mentionsFolder = (entry, adapter) => commandOf(entry)?.replaceAll('\\', '/').includes(adapter.hooks.dir.replaceAll('\\', '/')) ?? false;
+/** A path in a command, whatever its letter case and separators: a shell on Windows takes `/`, `\` and `\\` alike. */
+const plainSpelling = (text) => text.replace(/[\\/]+/g, '/').toLowerCase();
+/** Whether an entry's command names the kit's hooks folder, of any home: it may run a file in it. */
+const mentionsFolder = (entry, adapter) => plainSpelling(commandOf(entry) ?? '').includes(plainSpelling(adapter.hooks.dir));
 
 /**
  * The settings file: { digest, mode, tree } with digest null when it is absent, and `blocked`, the reason why the kit
@@ -390,10 +392,15 @@ export function auditHooks(adapter, home, sourceRoot) {
         continue;
       }
       const status = hookFileStatus(file);
-      registered.push({ event, name: path.basename(file), path: file, status });
-      if (status === 'ok') continue;
-      const effect = blocks ? ` ${adapter.title} blocks every command until this is fixed.` : '';
-      errors.push(`${adapter.title} hook ${event} is registered but its file is ${status}: ${file}.${effect}`);
+      const isKits = kitFile(entry, event, dir, adapter) !== null;
+      if (isKits) registered.push({ event, name: path.basename(file), path: file, status });
+      if (status !== 'ok') {
+        const effect = blocks ? ` ${adapter.title} blocks every command until this is fixed.` : '';
+        errors.push(`${adapter.title} hook ${event} is registered but its file is ${status}: ${file}.${effect}`);
+      } else if (!isKits) {
+        const next = isIn(file, dir) ? 'To use the kit\'s hook instead, move that file away and run apply.' : 'It is in another home: remove the entry if this one should not run it.';
+        warnings.push(`${adapter.title} hook ${event}: an entry runs a file that is not the kit's: ${file}. The kit does not check or change it. ${next}`);
+      }
     }
   }
   if (found.blocked && (!found.tree || shipped.length > 0 || registered.length > 0 || inspect(dir) !== null)) {
