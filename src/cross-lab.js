@@ -61,7 +61,7 @@ export function findExecutables(binary, { env = {}, platform = process.platform 
     }
     if (!dir) continue;
     const candidates = platform === 'win32' && !path.extname(binary)
-      ? exts.map((ext) => path.join(dir, binary + ext))
+      ? exts.flatMap((ext) => [path.join(dir, binary + ext), path.join(dir, binary + ext.toLowerCase())])
       : [path.join(dir, binary)];
     for (const candidate of candidates) {
       const key = platform === 'win32' ? candidate.toLowerCase() : candidate;
