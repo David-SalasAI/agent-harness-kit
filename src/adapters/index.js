@@ -33,7 +33,10 @@
 //   userScopeOnly   true: a usage error at project scope when named with --harness, skipped when only implied
 // Optional, for a harness with no per-role agent files (Hermes Agent):
 //   bundle          { name, detail }: one file <agentsDir>/<name><agentExtension> for all roles, made by
-//   renderBundle({ entries, skillsDir, mid }) -> file text; entries are { role, tier, model, effort }, mid is the mid tier
+//   renderBundle({ entries, skillsDir, mid, crossLabReviewer? }) -> file text; entries are { role, tier, model, effort }, mid is the mid tier
+// Optional, for cross-lab `reviewer` CLI routing (src/cross-lab.js):
+//   headless        { binary, readOnly, verified, billingMode, meteredEnvVars, billingSummary, readOnlyNote, caveats,
+//                   cliModel?(model), billingForModel?(model), reviewCommand({ model, effort, quote? }) }
 // Optional, for a harness that receives everything as one plugin the kit owns (Antigravity):
 //   plugin          { name, render() -> manifest text, isGenerated(text) -> true only for the kit's manifest,
 //                   looksGenerated(text) -> true for a manifest that no longer parses but still names the kit }; locations

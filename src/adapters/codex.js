@@ -21,6 +21,24 @@ export default {
   agentExtension: '.toml',
   roleKeys: [],
   globalInstructions: { file: 'AGENTS.md', mode: 'symlink' },
+  headless: {
+    binary: 'codex',
+    readOnly: 'sandbox',
+    verified: '2026-12-31 (0.174.0 --help)',
+    billingMode: 'subscription-or-api',
+    meteredEnvVars: ['OPENAI_API_KEY'],
+    billingSummary: 'uses your ChatGPT subscription rolling windows via `codex login` by default; OPENAI_API_KEY (or `codex login --with-api-key`) switches to pay-per-token API billing',
+    readOnlyNote: 'OS-level read-only sandbox (--sandbox read-only); brief is passed on stdin (-)',
+    caveats: ['Progress streams to stderr; the final review message goes to stdout. Prefer `codex exec --sandbox read-only` over `codex exec review`, whose help omits --sandbox.'],
+    reviewCommand({ model, effort, quote = (v) => v }) {
+      return [
+        'codex exec --sandbox read-only',
+        model ? `--model ${quote(model)}` : null,
+        effort ? `-c ${quote(`model_reasoning_effort=${JSON.stringify(effort)}`)}` : null,
+        '--ephemeral -',
+      ].filter(Boolean).join(' ');
+    },
+  },
 
   locations({ scope, home, project, agentsSkillsDir }) {
     if (scope === 'project') {

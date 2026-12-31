@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { adapters as allAdapters } from './adapters/index.js';
 import { executePlan } from './apply.js';
+import { auditCrossLabReviewer } from './cross-lab.js';
 import { renderDoctor, runDoctor } from './doctor.js';
 import { UsageError } from './errors.js';
 import { resolveInstructionsSource } from './instructions.js';
@@ -195,6 +196,13 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
   }
   // Uninstall recognises the kit's files by their markers; it needs no roles, so a broken role source cannot block it.
   const roles = command === 'uninstall' || !resolved.installRoles ? [] : loadRoles(path.join(sourceRoot, 'roles'), allAdapters);
+  const reviewerRole = roles.find((role) => role.name === 'reviewer');
+  const targetReviewerHarness = settings.roles?.reviewer?.harness;
+  const hasCrossLabHost = Boolean(reviewerRole && targetReviewerHarness && adapters.some((adapter) => adapter.id !== targetReviewerHarness));
+  const crossLabReviewer = hasCrossLabHost
+    ? auditCrossLabReviewer({ settings, role: reviewerRole, allAdapters, env, platform })
+    : null;
+  if (crossLabReviewer) warnings.push(...crossLabReviewer.warnings);
   const locations = {};
   for (const adapter of allAdapters) {
     locations[adapter.id] = adapter.locations({ scope, home: paths.homes[adapter.id], project: paths.project, agentsSkillsDir: paths.agentsSkillsDir, userHome: paths.home });
@@ -225,6 +233,7 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
   return {
     ctx, paths, scope, sourceRoot, instructionsSource: ctx.instructionsSource, warnings, harnesses,
     packs: resolved.selectedPacks, installRoles: resolved.installRoles, delivery, inheritance: resolved.inheritance,
+    crossLabReviewer,
     configFound: config !== null, actions: [...skipped, ...buildPlan(ctx)],
   };
 }
@@ -238,6 +247,10 @@ function render(run, results, applied, command) {
   if (run.packs) lines.push(`  packs   ${run.packs.join(', ')}${run.installRoles === false ? ' (roles disabled)' : ''}`);
   else if (run.installRoles === false) lines.push('  roles   disabled');
   if (run.delivery && run.delivery.defaultMethod !== 'adaptive') lines.push(`  deliver ${run.delivery.defaultMethod}`);
+  if (run.crossLabReviewer) {
+    const r = run.crossLabReviewer;
+    lines.push(`  review  cross-lab via ${r.targetId} (model ${r.model ?? 'harness default'}, effort ${r.effort ?? 'not set'}, read-only: ${r.readOnly}, billing: ${r.billingMode})`);
+  }
   if (run.instructionsSource) lines.push(`  global  ${run.instructionsSource}`);
   lines.push(`  config  ${run.paths.configPath}${run.configFound ? '' : run.warnings.length ? ' (not used: built-in defaults)' : ' (not found: built-in defaults)'}`);
   for (const warning of run.warnings) lines.push(`  warning ${warning}`);
@@ -303,6 +316,7 @@ export function run(argv, io = {}) {
       out(JSON.stringify({
         command, applied, scope: prepared.scope, source: prepared.sourceRoot,
         packs: prepared.packs, installRoles: prepared.installRoles, delivery: prepared.delivery,
+        ...(prepared.crossLabReviewer ? { crossLabReviewer: prepared.crossLabReviewer } : {}),
         inheritance: prepared.inheritance ? { mode: prepared.inheritance.mode, manifestPath: prepared.inheritance.manifestPath } : null,
         instructions: prepared.instructionsSource,
         config: prepared.paths.configPath, configFound: prepared.configFound, warnings: prepared.warnings,
