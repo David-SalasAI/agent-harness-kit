@@ -2,6 +2,7 @@
 export { adapters } from './adapters/index.js';
 export { executePlan } from './apply.js';
 export { prepare, run } from './cli.js';
+export { auditCrossLabReviewer, findExecutables, renderCrossLabSection, resolveCrossLabReviewer } from './cross-lab.js';
 export { renderDoctor, runDoctor } from './doctor.js';
 export { buildPlan } from './plan.js';
 export { loadRoles, parseRole } from './roles.js';

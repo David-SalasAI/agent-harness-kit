@@ -100,6 +100,26 @@ export default {
   agentExtension: '.md',
   roleKeys: ['tools'],
   globalInstructions: { file: 'AGENTS.md', mode: 'symlink' },
+  headless: {
+    binary: 'agy',
+    readOnly: 'unverified',
+    verified: null,
+    billingMode: 'subscription-or-payg',
+    meteredEnvVars: ['GEMINI_API_KEY'],
+    billingSummary: 'shares your plan quota (5h/weekly on personal Pro/Ultra and Workspace Team plans). Traps: personal AI Credit overages spend paid credits at 100%; Workspace Team third-party models (e.g. Claude) require org PAYG AI credits; Workspace PAYG, GCP Project PAYG, and GEMINI_API_KEY BYOK are consumption-only',
+    readOnlyNote: 'unverified live: headless read-only review flags have not been smoke-tested in this kit',
+    caveats: ['Plugin model tiers (flash, pro, inherit) are not CLI model IDs; check `agy models` for your account tier before passing --model. Overriding harnesses.antigravity.models.* to a CLI ID conflicts with Antigravity as a host harness (exclude antigravity via --harness if you do so).'],
+    cliModel(model) {
+      return model && !MODELS.includes(model) ? model : null;
+    },
+    reviewCommand({ model, quote = (v) => v }) {
+      const cliModel = model && !MODELS.includes(model) ? model : null;
+      return [
+        'agy -p "<brief>"',
+        cliModel ? `--model ${quote(cliModel)}` : null,
+      ].filter(Boolean).join(' ');
+    },
+  },
   // Antigravity skips linked skill folders, so the kit always copies into the plugin, whatever --skills says.
   skillsMode: 'copy',
   skillsModeReason: 'copied, not linked: Antigravity does not load linked skills',

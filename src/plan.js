@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { matchesManifest, sourceManifest } from './files.js';
+import { renderCrossLabSection, resolveCrossLabReviewer } from './cross-lab.js';
 import { KIT, toLf } from './format.js';
 import { planHooks } from './hooks.js';
 import { planInstructions } from './instructions.js';
@@ -51,20 +52,34 @@ function resolvedSkillsOf(ctx) {
  * `refused`, in place of content, is why this harness cannot use the role.
  */
 function agentUnits(ctx, adapter, table) {
+  const crossLabReviewer = resolveCrossLabReviewer({
+    settings: ctx.settings,
+    role: ctx.roles.find((role) => role.name === 'reviewer'),
+    allAdapters: ctx.allAdapters,
+  });
   const resolved = ctx.roles.map((role) => {
     const tier = ctx.settings.roles[role.name]?.tier ?? role.tier;
     const effort = resolveEffort(table, ctx.settings.roles[role.name]?.effort ?? role.effort, adapter.id);
-    return { role, tier, effort, model: resolveModel(table, tier, adapter.id) };
+    const crossLab = role.name === 'reviewer' && crossLabReviewer && crossLabReviewer.targetId !== adapter.id ? crossLabReviewer : null;
+    return { role, tier, effort, model: resolveModel(table, tier, adapter.id), crossLab };
   });
   if (!adapter.bundle) {
     return resolved.map((unit) => {
       const refused = adapter.roleProblem?.(unit.role.name);
-      return refused ? { ...unit, refused } : { ...unit, content: adapter.render(unit) };
+      if (refused) return { ...unit, refused };
+      const role = unit.crossLab ? { ...unit.role, body: `${unit.role.body}\n\n${renderCrossLabSection(unit.crossLab)}` } : unit.role;
+      const detail = unit.crossLab
+        ? `${unit.role.name}: cross-lab via ${unit.crossLab.targetId} (model ${unit.crossLab.model ?? 'left to the harness'}, effort ${unit.crossLab.effort ?? 'not set'}; read-only: ${unit.crossLab.readOnly}; billing: ${unit.crossLab.billingMode})`
+        : undefined;
+      return { ...unit, content: adapter.render({ ...unit, role }), ...(detail ? { detail } : {}) };
     });
   }
+  const hasReviewer = resolved.some((unit) => unit.role.name === 'reviewer');
+  const bundleCrossLab = hasReviewer && crossLabReviewer && crossLabReviewer.targetId !== adapter.id ? crossLabReviewer : null;
   const content = adapter.renderBundle({
     entries: resolved, skillsDir: ctx.locations[adapter.id].skillsDir,
     mid: { model: resolveModel(table, 'mid', adapter.id), effort: resolveEffort(table, 'medium', adapter.id) },
+    crossLabReviewer: bundleCrossLab,
   });
   return [{ role: { name: adapter.bundle.name }, content, detail: adapter.bundle.detail }];
 }

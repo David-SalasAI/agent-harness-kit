@@ -18,6 +18,24 @@ export default {
   readsWhenInstalled: true,
   roleKeys: [],
   globalInstructions: { file: 'AGENTS.md', mode: 'symlink', maxChars: 40000 },
+  headless: {
+    binary: 'freehand',
+    readOnly: 'none',
+    verified: '2026-12-30 (v0.2.2 Linux live run)',
+    billingMode: 'mixed',
+    meteredEnvVars: [],
+    billingSummary: 'Copilot OAuth draws from Copilot allowance (AI credits or legacy multipliers); direct API-key/BYOK providers bill per token',
+    readOnlyNote: 'no built-in sandbox or approval prompt; declined turns still exit 0 (inspect final --json result.status). Only use inside a container or VM',
+    caveats: ['An untrusted folder omits AGENTS.md and skills during headless runs.'],
+    reviewCommand({ model, effort, quote = (v) => v }) {
+      return [
+        'freehand',
+        model ? `--model ${quote(model)}` : null,
+        effort ? `--effort ${quote(effort)}` : null,
+        '--json -p "/reviewer <brief>"',
+      ].filter(Boolean).join(' ');
+    },
+  },
   hooks: {
     configFile: 'config.json',
     dir: path.join('hooks', 'agent-harness-kit'),

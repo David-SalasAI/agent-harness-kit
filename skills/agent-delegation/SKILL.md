@@ -93,6 +93,34 @@ Only the main session commits, merges and pushes, one at a time, under the repos
 
 Subscription routes stretch an allocation: cheaper tiers make it last longer, and another harness draws on another allocation. Metered routes (an API key or a router) cost money per call, so cap the top tier deliberately and prefer prompt caching.
 
+## Cross-lab `reviewer` and ad-hoc `architect` handoffs
+
+Durable cross-lab CLI routing is supported for **`reviewer` only** in v1 (`roles.reviewer.harness` in `config.json` or `--set roles.reviewer.harness=<id>`). Keeping `researcher`, `implementer` and `runner` in the active session's harness preserves prompt-cache locality and speed; independent `reviewer` runs benefit most from a second model family. When the host harness already equals `roles.reviewer.harness`, the kit keeps the normal native subagent (no nested self-call).
+
+### How headless CLI calls consume tokens
+
+Check which billing lane a cross-lab CLI call hits before enabling it:
+
+| CLI | Default billing when logged in | What switches it to metered / paid tokens | Read-only enforcement |
+|---|---|---|---|
+| `claude -p` | Subscription quota (OAuth/keychain) | `ANTHROPIC_API_KEY` in env, or `--bare` (never pass `--bare` for subscription use) | Tool filter + `--permission-mode plan --permission-prompts none` (not an OS sandbox) |
+| `codex exec` | ChatGPT subscription rolling windows (`codex login`) | `OPENAI_API_KEY` (or `codex login --with-api-key`) | Hard OS sandbox (`--sandbox read-only`) |
+| `copilot -p` | AI credits per token (current plans) or `1 x` model multiplier per prompt (legacy annual plans) | Overages only when enabled; cap spend with `--max-ai-credits` | MXC OS sandbox (`--sandbox`) + `--allow-tool` / `--deny-tool` |
+| `hermes chat` | Mixed (depends on configured provider) | OpenRouter slugs (`vendor/model`) are always metered pay-per-token | Weak (no OS read-only sandbox flag; use `-w` or `-t`) |
+| `agy -p` | Shared plan quota on Gemini models (5h/weekly on Pro/Ultra & Workspace Team) | Personal AI credit overages at 100%; Workspace Team third-party models (e.g. Claude) require org PAYG AI credits; Workspace/GCP PAYG and `GEMINI_API_KEY` BYOK are consumption-only | Unverified live; confirm `agy models` IDs and flags before relying on it |
+| `freehand -p` | Mixed (Copilot OAuth vs direct API key/BYOK) | Direct API-key/BYOK providers bill per token | None (no built-in sandbox; container/VM only) |
+
+Run `agent-harness-kit doctor` to verify `PATH` availability (including Windows Copilot shim shadowing), read-only enforcement, and whether metered env vars (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`) are set (values are never inspected).
+
+### Ad-hoc `architect` handoff (one-off design review)
+
+When you want a second model family's design perspective for one architecture task without changing global config, hand the self-contained brief directly to another lab's CLI (remember this sends the brief and referenced files to a second vendor/provider):
+
+- **Codex (OS read-only sandbox):** `codex exec --sandbox read-only --model <top-model> -c model_reasoning_effort="ultra" --ephemeral -` *(brief on stdin)*
+- **Claude Code (subscription-safe):** `claude -p --model <top-model> --effort high --permission-mode plan --permission-prompts none --disallowedTools Write,Edit,NotebookEdit --no-session-persistence --output-format text "<brief>"` *(omit `--bare`)*
+- **GitHub Copilot CLI:** `copilot -p "<brief>" --model <top-model> --reasoning-effort high --sandbox --allow-tool='read,shell(git diff:*),shell(git status:*),shell(git log:*)' --deny-tool='write,shell(git push)' --no-ask-user -s`
+- **Hermes Agent:** `hermes chat --query-file - --oneshot -Q --model <model> --provider <provider> --reasoning high --source tool` *(check provider billing first)*
+
 ## Measuring
 
 Judge a routing change by cost per completed task, not per token. Compare comparable periods before and after from the harness's usage view or session logs, and record the result on the tracking issue.

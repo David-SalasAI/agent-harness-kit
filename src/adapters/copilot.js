@@ -12,6 +12,24 @@ export default {
   agentExtension: '.agent.md',
   roleKeys: [],
   globalInstructions: { file: 'copilot-instructions.md', mode: 'symlink' },
+  headless: {
+    binary: 'copilot',
+    readOnly: 'sandbox',
+    verified: '2026-12-31 (1.0.129 --help)',
+    billingMode: 'credits-or-multiplier',
+    meteredEnvVars: [],
+    billingSummary: 'bills AI credits per token (input/cache/output; paid overage only if enabled) on current plans, or 1 x model multiplier per prompt on legacy annual plans',
+    readOnlyNote: 'MXC OS sandbox (--sandbox) plus --allow-tool / --deny-tool filters (deny wins); Windows requires BaseContainer OS support',
+    caveats: ['On Windows, a VS Code shim named copilot can shadow the standalone Copilot CLI on PATH. Use --max-ai-credits to cap spend on AI-credit plans.'],
+    reviewCommand({ model, effort, quote = (v) => v }) {
+      return [
+        'copilot -p "<brief>"',
+        model ? `--model ${quote(model)}` : null,
+        effort ? `--reasoning-effort ${quote(effort)}` : null,
+        "--sandbox --allow-tool='read,shell(git diff:*),shell(git status:*),shell(git log:*)' --deny-tool='write,shell(git push)' --no-ask-user -s",
+      ].filter(Boolean).join(' ');
+    },
+  },
 
   locations({ scope, home, project, agentsSkillsDir }) {
     if (scope === 'project') {

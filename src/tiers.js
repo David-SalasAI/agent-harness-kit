@@ -2,7 +2,7 @@
 //
 // Settings have one shape everywhere (built-in defaults, the user's override file, --set flags):
 //   { harnesses: { <id>: { models: { <tier>: value }, efforts: { <effort>: value } } },
-//     roles:     { <role>: { tier, effort } },
+//     roles:     { <role>: { tier, effort, harness? } },  (v1: harness is supported for "reviewer" only)
 //     install:   { roles?: boolean, packs?: string[], includeSkills?: string[], excludeSkills?: string[] },
 //     delivery:  { defaultMethod?: string, newProjectMethod?: string, activeProjectMethod?: string } }
 // A model value is a model ID, null (write no model: the harness decides) or "@<tier>" (use that tier's value).
@@ -91,12 +91,20 @@ export function validateSettings(settings, adapterIds, origin) {
     if (!isObject(settings.roles)) throw new Error(`${origin}: roles must be an object`);
     for (const [name, entry] of Object.entries(settings.roles)) {
       if (!NAME_PATTERN.test(name)) throw new Error(`${origin}: roles: "${name}" is not a role name`);
-      checkKeys(entry, ['tier', 'effort'], `${origin}: roles.${name}`);
+      checkKeys(entry, ['tier', 'effort', 'harness'], `${origin}: roles.${name}`);
       if (entry.tier !== undefined && !TIERS.includes(entry.tier)) {
         throw new Error(`${origin}: roles.${name}.tier "${entry.tier}" is not one of ${TIERS.join(', ')}`);
       }
       if (entry.effort !== undefined && !EFFORTS.includes(entry.effort)) {
         throw new Error(`${origin}: roles.${name}.effort "${entry.effort}" is not one of ${EFFORTS.join(', ')}`);
+      }
+      if (entry.harness !== undefined) {
+        if (name !== 'reviewer') {
+          throw new Error(`${origin}: roles.${name}.harness is supported for "reviewer" only in v1 (see skills/agent-delegation/SKILL.md for ad-hoc cross-lab architect handoff)`);
+        }
+        if (entry.harness !== null && (typeof entry.harness !== 'string' || !adapterIds.includes(entry.harness))) {
+          throw new Error(`${origin}: roles.${name}.harness "${String(entry.harness)}" is not one of ${adapterIds.join(', ')}, or null`);
+        }
       }
     }
   }

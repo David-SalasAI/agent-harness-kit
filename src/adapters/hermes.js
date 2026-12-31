@@ -76,6 +76,29 @@ export default {
   agentExtension: EXTENSION,
   roleKeys: [],
   userScopeOnly: true,
+  headless: {
+    binary: 'hermes',
+    readOnly: 'weak',
+    verified: '2026-12-31 (v0.22.5 --help)',
+    billingMode: 'mixed',
+    meteredEnvVars: [],
+    billingSummary: 'depends on provider: OpenRouter slugs (vendor/model) are always metered pay-per-token; subscription-backed provider routes draw from that allowance',
+    readOnlyNote: 'no built-in OS read-only sandbox flag; isolate with -w (worktree) or restrict toolsets with -t',
+    caveats: ['Verify the provider/model slug against your configured Hermes providers before use.'],
+    billingForModel(model) {
+      if (!model) return 'mixed';
+      return parseRoute(model).provider === DEFAULT_PROVIDER ? 'metered' : 'mixed';
+    },
+    reviewCommand({ model, effort, quote = (v) => v }) {
+      const route = model ? parseRoute(model) : null;
+      return [
+        'hermes chat --query-file - --oneshot -Q',
+        route ? `--model ${quote(route.model)} --provider ${quote(route.provider)}` : null,
+        effort ? `--reasoning ${quote(effort)}` : null,
+        '--source tool',
+      ].filter(Boolean).join(' ');
+    },
+  },
   bundle: {
     name: BUNDLE_NAME,
     detail: 'routing settings for you to merge into Hermes config.yaml (this kit never edits it); the per-task routes need the plugin: hermes plugins install advanced-delegation',
@@ -111,7 +134,7 @@ export default {
   },
 
   /** entries: [{ role, tier, model, effort }]; mid: { model, effort } for the plugin-free fallback. */
-  renderBundle({ entries, skillsDir, mid }) {
+  renderBundle({ entries, skillsDir, mid, crossLabReviewer = null }) {
     const lines = [
       MARKER,
       '# Hermes does not read this file. Merge the settings below into config.yaml yourself; the kit never edits config.yaml.',
@@ -139,6 +162,16 @@ export default {
     }
     for (const { role, tier } of inherited) {
       lines.push(`# no route for ${role.name}: its tier (${tier}) leaves the model to the session, so the child inherits it`);
+    }
+    if (crossLabReviewer) {
+      lines.push(
+        '',
+        `# Cross-lab reviewer route (configured via roles.reviewer.harness = ${crossLabReviewer.targetId}):`,
+        `#   command:   ${crossLabReviewer.command}`,
+        `#   read-only: ${crossLabReviewer.readOnly} — ${crossLabReviewer.readOnlyNote}`,
+        `#   billing:   ${crossLabReviewer.billingMode} — ${crossLabReviewer.billingSummary}`,
+        '#   egress:    running this command sends the diff and brief to a separate vendor/provider.',
+      );
     }
     if (mid.model) {
       const route = parseRoute(mid.model);
