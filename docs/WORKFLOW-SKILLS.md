@@ -66,7 +66,7 @@ For a [custom source](SKILL-INHERITANCE.md), use its own `source.json`. This min
 
 Preserve any existing selections and overrides when adapting this example. The built-in defaults stay the same. Explicit `--packs all` and custom `"inherit": "all"` include future bundled additions unless excluded. Upgrades can introduce [name collisions with local skills](SKILL-INHERITANCE.md#32-lifecycle-and-edge-case-rules) and change pack membership.
 
-Before an authorized `apply`, run a second `plan` against the actual installation target you intend to use, with the same source revision, configuration and options as that `apply`. Review the full plan for removals and conflicts against the files already there. To reverse a pilot, restore the prior source revision and selection, plan against the same installation target and verify that unrelated files remain intact. A prior selection of `all` alone will still include newly bundled skills at the current revision.
+Before an authorized `apply`, run a second `plan` against the actual installation target you intend to use, with the same source revision, configuration and options as that `apply`. Review the full plan for removals and conflicts against the files already there. To reverse a pilot, restore the prior source revision and selection and run `plan` against the same installation target. Review the rollback plan. Once approved, run `apply` with the same options, then verify that the intended removals took effect and unrelated files remain intact. A prior selection of `all` alone will still include newly bundled skills at the current revision.
 
 ## Decide whether to expand
 

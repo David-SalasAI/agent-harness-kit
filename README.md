@@ -31,7 +31,7 @@ flowchart LR
 | `quality` *(optional)* | Six skills for investigation, correction, verification, reflection and evaluation | Improving a repeated workflow and testing it before automation |
 | `business` *(optional)* | Six skills for partnership, support, customer records, sales, budgeting and invoices | Preparing a decision with evidence and exceptions for a human owner |
 
-Use `--include-skill support-triage` to add one skill to the defaults. An explicit `--packs` list replaces the selection. Preview the full plan before applying because omitted managed items and roles can be removed. **Both `--packs all` and custom sources with `"inherit": "all"` pick up the new packs** unless excluded.
+Use `--include-skill support-triage` to add one skill to the defaults. An explicit `--packs` list replaces the selection. Use `--packs routing,delivery,memory,utilities,quality` to keep the four defaults and add `quality`. Preview the full plan before applying because omitted managed items and roles can be removed. **Both `--packs all` and custom sources with `"inherit": "all"` pick up the new packs** unless excluded.
 
 New to software engineering? Start with **[Building Past Prompt #2 (docs/DELIVERY-GUIDE.md)](docs/DELIVERY-GUIDE.md)** — diagrams, anecdotes, and a plain-English glossary included.
 
