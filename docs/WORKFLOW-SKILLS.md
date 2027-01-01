@@ -44,7 +44,7 @@ For a software example, reproduce a duplicate export after retry, check the reco
 
 ## Select and reverse a pilot
 
-For a built-in source, run one of these independent previews from the repository root with a disposable home. The first retains the four default packs and adds two skills. The second selects only the two new packs and omits the routing roles.
+For a built-in source, run one of these independent previews from the repository root with a disposable home. The first retains the four default packs and adds two skills. The second selects only the two new packs and omits the routing roles. These previews show what the kit selects.
 
 ```sh
 node bin/agent-harness-kit.js plan --home ./scratch-home --harness codex --include-skill support-triage,skill-evaluation
@@ -64,11 +64,13 @@ For a [custom source](SKILL-INHERITANCE.md), use its own `source.json`. This min
 }
 ```
 
-Preserve any existing selections and overrides when adapting this example. The built-in defaults stay the same. Explicit `--packs all` and custom `"inherit": "all"` include future bundled additions unless excluded. A local name collision requires an explicit override. Review the whole plan for removals and conflicts before any approved apply. To reverse a pilot, restore the prior source revision and selection, preview again and verify that unrelated files remain intact. A prior selection of `all` alone will still include newly bundled skills at the current revision.
+Preserve any existing selections and overrides when adapting this example. The built-in defaults stay the same. Explicit `--packs all` and custom `"inherit": "all"` include future bundled additions unless excluded. Upgrades can introduce [name collisions with local skills](SKILL-INHERITANCE.md#32-lifecycle-and-edge-case-rules) and change pack membership.
+
+Before an authorized `apply`, run a second `plan` against the actual installation target you intend to use, with the same source revision, configuration and options as that `apply`. Review the full plan for removals and conflicts against the files already there. To reverse a pilot, restore the prior source revision and selection, plan against the same installation target and verify that unrelated files remain intact. A prior selection of `all` alone will still include newly bundled skills at the current revision.
 
 ## Decide whether to expand
 
 1. Have a domain owner define the expected decisions, acceptable explanations, critical errors and review budget before trials. Keep fresh cases separate from training examples.
 2. Compare the usual process with the candidate on matched cases. Record the tool and model versions, skill revision, case count, correct decisions, missed holds, unnecessary invocations, review minutes, rework and cost per accepted result. Record unavailable measurements as unknown.
 3. Check that a person can challenge the evidence and correct a result. Investigate each critical error. Recheck after model, policy, tool or skill changes. A passing installer test establishes packaging behavior only.
-4. Keep the trigger manual until the owner approves a measured improvement and the operating system enforces any required permissions, review and rollback. No skill in these packs schedules work or changes access.
+4. A harness may invoke a skill implicitly based on its description. If your pilot requires manual invocation only, use a harness control that disables implicit selection. The packs add no scheduled or external triggers and grant no access. Keep unattended external automation disabled until the owner approves a measured improvement and the operating environment enforces the required permissions, review and rollback.

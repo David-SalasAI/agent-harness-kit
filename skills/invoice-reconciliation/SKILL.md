@@ -15,5 +15,5 @@ Return invoice ID and document references, a line-by-line comparison with dates 
 
 ## Worked cases
 
-- On 2027-01-04, invoice I-12 line 1 bills six units at EUR 10.00 each. Order PO-7 revision 2 permits ten at EUR 10.00 and receipt R-2 confirms six accepted units dated 2027-01-03. Ledger snapshot L-4 shows zero previously billed units and no duplicate reference. With consistent tax treatment and no additional charges under policy AP-3, line 1 and the EUR 60.00 total match. Accounts payable owns the resulting review.
+- On 2027-01-04, invoice I-12 line 1 bills six units at EUR 10.00 each. Order PO-7 revision 2 permits ten at EUR 10.00 and receipt R-2 confirms six accepted units dated 2027-01-03. Receiving records show no returns. Ledger snapshot L-4 shows zero previously billed units and no duplicate reference. With consistent tax treatment and no additional charges under policy AP-3, line 1 and the EUR 60.00 total match. Accounts payable owns the resulting review.
 - Invoice I-13 bills eight units on 2027-01-04. Receipt R-3 shows eight accepted on 2027-01-03, and a linked return record RT-2 shows two pending confirmation as of 2027-01-04. Hold the affected line and ask receiving to confirm whether those units were returned. Available quantity is six if the return is confirmed, before any prior billing adjustment. Accounts payable owns the hold.

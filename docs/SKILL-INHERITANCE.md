@@ -103,8 +103,10 @@ Validation rules (fail closed with `UsageError` before planning changes):
 | **Undeclared name collision** | Plan stops with a `UsageError` naming the colliding skill and asking to either add it to `overrides` or remove the duplicate folder from `<source>/skills`. |
 | **Excluded skill (`exclude` in `"all"`, or outside the selected names and packs in `"selected"`)** | Never installed; if previously installed by the kit, removed on next `apply` (respecting modified-copy protection). Recheck pack membership after upgrades. |
 | **Renamed or removed bundled skill** | If named in `include` or `overrides`, plan fails closed with a clear error naming the missing bundled skill (no silent drop). If named only in `exclude`, `doctor` emits a warning. |
-| **New bundled skill ships** | Under `"selected"`, a new member of an included pack joins the next apply. Other additions stay outside the selection. Under `"all"`, the next apply includes new skills unless excluded. |
+| **New bundled skill ships** | Under `"selected"`, a new member of an included pack joins the next apply. Other additions stay outside the selection but can still collide with a local skill. Under `"all"`, the next apply includes new skills unless excluded. |
 | **Rollback to replacement mode** | Set `"inherit": "none"` or remove `source.json`, preview with `plan`, then run `apply`. |
+
+Before upgrading a custom source, check for newly bundled names and membership changes in `includePacks`. For example, a local `support-triage` blocks planning in `"selected"` mode even when `business` is absent from `includePacks`. Rename the local skill or declare `support-triage` in `skills.overrides` and select it through `skills.include` or the `business` pack in `skills.includePacks`. When a skill leaves a pack listed in `includePacks`, it can fall out of the selection. Keep it in `skills.include` if it is still bundled and you want to retain it. Review `plan` for removals before applying.
 
 ### 3.3 Conflict detection: mechanical vs. human review
 

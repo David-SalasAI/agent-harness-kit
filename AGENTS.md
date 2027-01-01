@@ -24,7 +24,7 @@ agent-harness-kit generates, from one role source and one tier table, each AI co
 | `src/plan.js`, `src/apply.js`, `src/cli.js` | Planner (changes nothing), executor, command line (`plan`, `apply`, `uninstall`, `doctor`) |
 | `bin/agent-harness-kit.js` | The executable (`harness-kit` and `agent-harness-kit`) |
 | `examples/` | Worked synthetic examples for `delivery-brief` |
-| `test/` | `node:test` behaviour tests (`kit.test.js`, `adapters.test.js`, `freehand.test.js`, `instructions-doctor.test.js`, `guidance.test.js`, `route.test.mjs`, `source-and-packs.test.js`, `memory-doctor.test.js`); run `npm test` |
+| `test/` | `node:test` behaviour tests (`kit.test.js`, `adapters.test.js`, `freehand.test.js`, `instructions-doctor.test.js`, `guidance.test.js`, `route.test.mjs`, `source-and-packs.test.js`, `memory-doctor.test.js`, `variance.test.mjs`); run `npm test` |
 | `.github/workflows/test.yml` | CI: `npm test` on Linux, macOS and Windows with Node.js 22, 24 and 26 |
 | `docs/` | `DESIGN.md`, `DELIVERY-GUIDE.md`, `WORKFLOW-SKILLS.md`, `SKILL-INHERITANCE.md`, and `PROJECT-BOOTSTRAP-PROMPT.md` |
 

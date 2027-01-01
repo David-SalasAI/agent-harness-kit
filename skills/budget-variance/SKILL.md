@@ -15,11 +15,11 @@ Return the dimensions, source IDs and dates, signed actual, budget and delta wit
 
 ## Check the arithmetic
 
-With Node.js 22 or later, run `node variance.mjs` from this skill folder and pipe in a JSON array like [example.json](example.json). For the sample, use `Get-Content -Raw example.json | node variance.mjs` in PowerShell or `node variance.mjs < example.json` in a POSIX shell. Expect a delta of 12500 minor units and 12.50 percent.
+With Node.js 22 or later, run `node variance.mjs` from this skill folder with a UTF-8 JSON array like [example.json](example.json) on standard input. For the sample, use `cmd.exe /d /c "node variance.mjs < example.json"` in PowerShell or `node variance.mjs < example.json` in a POSIX shell. File redirection preserves the input bytes. A PowerShell text pipeline can transcode non-ASCII characters and lose distinctions between records. Expect a delta of 12500 minor units and 12.50 percent.
 
 Supply exactly two pre-aggregated totals with distinct source IDs and matching scope fields. Encode each `minor` amount as an integer string, use a three-letter uppercase currency code, and supply `scale` as a nonnegative integer. The checker uses actual minus budget and rounds percentages to two places, ties away from zero. A zero budget yields `null` for the percentage. A failed check emits a reason on standard error and exits with code 2. Hold the comparison.
 
-Verify access, freshness, aggregation, units and approval independently before using the result. The script accepts the fields as supplied. Its `calculated` result checks arithmetic only. If the tool is unavailable, show the calculation and mark the independent check pending.
+Verify access, freshness, aggregation, units and approval independently before using the result. The script uses the supplied fields. Hold for a clean export if a scope field, evidence ID or budget version contains a literal `?` or a Unicode replacement character (U+FFFD). A `calculated` result verifies only the arithmetic. If the tool is unavailable, show the calculation and mark the independent check pending.
 
 ## Worked cases
 

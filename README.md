@@ -188,7 +188,7 @@ Model families such as Kimi are not harnesses. They enter through the tier table
 
 Sources of inspiration include the following projects and talks.
 
-- [pstack](https://github.com/cursor/plugins/tree/main/pstack), [the earlier talk](https://www.youtube.com/watch?v=O_zcc6Xl12g) and [the longer interview](https://www.youtube.com/watch?v=7_kbBlaCQ9k&t=1303s) informed the investigation, correction and verification approach. The business examples and implementation are original. Sources reviewed 2027-01-01.
+- [pstack](https://github.com/cursor/plugins/tree/main/pstack), [the earlier talk](https://www.youtube.com/watch?v=O_zcc6Xl12g) and [the longer interview](https://www.youtube.com/watch?v=7_kbBlaCQ9k&t=1303s) informed the investigation, correction and verification approach. The workflow skill code and business examples were written for this kit. Sources reviewed 2027-01-01.
 
 - [agulhas-labs/claude-plugins](https://github.com/agulhas-labs/claude-plugins) (Apache-2.0): pass/fail gates on handoffs, a fresh-context reviewer, one job per agent, and context-budget checkpoints.
 - [A Medium article by Altair AI Solutions](https://medium.com/@altairaisolutions/fable-5-2-prompts-for-most-dangerous-llm-in-history-that-will-f-cking-change-you-full-c1b40a15c285) on configuring Claude Fable 5.2 for multi-agent work: routing subagents to cheaper models and keeping judgement on the main session.
