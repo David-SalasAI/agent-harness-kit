@@ -9,7 +9,8 @@ function hold(reason) {
 }
 
 function present(value) {
-  return typeof value === 'string' && value.trim() !== '' && value === value.trim();
+  // A lossy shell pipeline can turn two different identifiers into the same placeholder.
+  return typeof value === 'string' && value.trim() !== '' && value === value.trim() && !/[?\uFFFD]/u.test(value);
 }
 
 // Round a signed ratio to the nearest 0.01 percentage point, ties away from zero.
@@ -51,8 +52,8 @@ function compare(rows) {
 
 let rows;
 try {
-  rows = JSON.parse(readFileSync(0, 'utf8').replace(/^\uFEFF/, ''));
+  rows = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(0)));
 } catch {
-  hold('Expected a JSON array on standard input.');
+  hold('Expected a UTF-8 JSON array on standard input.');
 }
 if (rows !== undefined) compare(rows);

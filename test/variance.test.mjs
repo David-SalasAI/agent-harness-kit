@@ -10,7 +10,7 @@ const [budget, actual] = JSON.parse(readFileSync(new URL('example.json', skill),
 
 function run(input, expectedStatus = 0) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [script], {
-    input: typeof input === 'string' ? input : JSON.stringify(input), encoding: 'utf8',
+    input: typeof input === 'string' || Buffer.isBuffer(input) ? input : JSON.stringify(input), encoding: 'utf8',
   });
   assert.equal(status, expectedStatus, stderr);
   assert.equal(expectedStatus ? stdout : stderr, '');
@@ -29,6 +29,17 @@ test('installed example preserves scope and evidence independent of input order'
     currency: 'USD', scale: 2, basis: 'accrual', version: 'V2',
     budgetId: 'B17', actualId: 'A42', deltaMinor: '12500', percent: '12.50',
   });
+});
+
+test('scope comparison preserves non-ASCII names and holds on damaged identifiers', () => {
+  const pair = (left, right) => [{ ...budget, entity: left }, { ...actual, entity: right }];
+  assert.equal(run(pair('บริษัท', 'บริษัท')).entity, 'บริษัท');
+  run(pair('Ä1', 'Ö1'), 2);
+  // Different names can collapse to identical placeholders when transcoded by a shell.
+  run(pair('?1', '?1'), 2);
+  run(pair('\uFFFD1', '\uFFFD1'), 2);
+  const malformed = Buffer.from(JSON.stringify(pair('Ä1', 'Ö1')), 'latin1');
+  assert.match(run(malformed, 2).reason, /UTF-8/);
 });
 
 test('zero and negative budgets, large integers and signed rounding have explicit results', () => {
