@@ -12,8 +12,8 @@ agent-harness-kit generates, from one role source and one tier table, each AI co
 |---|---|
 | `roles/<name>.md` | Role sources: restricted front matter (`name`, `description`, `tier`, `effort`, `<harness>-<key>`) and the instructions |
 | `tiers/defaults.json` | The only place model IDs live: tier and effort mappings per harness |
-| `catalog.json` | Built-in installation pack catalog (`routing`, `delivery`, `memory`, `utilities`) and `defaultPacks` |
-| `skills/<name>/SKILL.md` | Skills installed into every harness via `catalog.json` (`agent-delegation`, `cross-harness-memory`, `delivery-brief`, `engineering-handoffs`, `research-and-documents`, `youtube-transcript`); keep each description short (Antigravity's customization budget) |
+| `catalog.json` | Four default packs (`routing`, `delivery`, `memory`, `utilities`) and optional `quality` and `business` packs |
+| `skills/<name>/SKILL.md` | Self-contained skills selected via the catalog. Keep descriptions short for Antigravity's customization budget. See [workflow skills](docs/WORKFLOW-SKILLS.md) for examples and evaluation. |
 | `src/adapters/` | One module per harness (Claude Code, Codex, Copilot, Antigravity, Hermes Agent, Freehand), plus the registry and the adapter interface (`index.js`) |
 | `src/source.js` | Unified source resolution: built-in pack selection, opt-in `<source>/source.json` skill inheritance, canonical `sourceDigest`, and per-origin ephemeral checks |
 | `src/ownership.js` | The safety rules: what the kit may overwrite or remove, including leftovers in its staging folder |
@@ -26,7 +26,7 @@ agent-harness-kit generates, from one role source and one tier table, each AI co
 | `examples/` | Worked synthetic examples for `delivery-brief` |
 | `test/` | `node:test` behaviour tests (`kit.test.js`, `adapters.test.js`, `freehand.test.js`, `instructions-doctor.test.js`, `guidance.test.js`, `route.test.mjs`, `source-and-packs.test.js`, `memory-doctor.test.js`); run `npm test` |
 | `.github/workflows/test.yml` | CI: `npm test` on Linux, macOS and Windows with Node.js 22, 24 and 26 |
-| `docs/` | `DESIGN.md`, `DELIVERY-GUIDE.md`, `SKILL-INHERITANCE.md`, and `PROJECT-BOOTSTRAP-PROMPT.md` |
+| `docs/` | `DESIGN.md`, `DELIVERY-GUIDE.md`, `WORKFLOW-SKILLS.md`, `SKILL-INHERITANCE.md`, and `PROJECT-BOOTSTRAP-PROMPT.md` |
 
 Node.js 22 or later (CI tests 22, 24 and 26 on Linux, macOS and Windows), ES modules, no runtime dependencies. Tests and manual runs always pass `--home <scratch folder>`; never run the tool against a real home folder while developing.
 

@@ -777,8 +777,11 @@ test('the built-in role and skill sources are valid', () => {
   assert.deepEqual(roles.map((role) => `${role.name}:${role.tier}:${role.effort}`), [
     'architect:top:max', 'implementer:mid:medium', 'researcher:mid:medium', 'reviewer:session:high', 'runner:light:low',
   ]);
-  assert.deepEqual(fs.readdirSync(path.join(REPO, 'skills')), SKILLS);
-  for (const skill of SKILLS) assert.match(read(REPO, 'skills', skill, 'SKILL.md'), new RegExp(`^---\r?\nname: ${skill}\r?\ndescription: `));
+  const catalog = JSON.parse(read(REPO, 'catalog.json'));
+  const bundled = [...new Set(Object.values(catalog.packs).flatMap(pack => pack.skills))].sort();
+  assert.deepEqual(fs.readdirSync(path.join(REPO, 'skills')), bundled);
+  assert.deepEqual(catalog.defaultPacks.flatMap(id => catalog.packs[id].skills).sort(), SKILLS);
+  for (const skill of bundled) assert.match(read(REPO, 'skills', skill, 'SKILL.md'), new RegExp(`^---\r?\nname: ${skill}\r?\ndescription: `));
 });
 
 /** Every file under a folder with its contents (links listed as such), to assert that an installation survived intact. */

@@ -13,6 +13,14 @@ Use this to review actual and budget amounts for the same entity, account, perio
 
 Return the dimensions, source IDs and dates, signed actual, budget and delta with scale, percentage or undefined status, any policy interpretation, and the follow-up owner and action.
 
+## Check the arithmetic
+
+With Node.js 22 or later, run `node variance.mjs` from this skill folder and pipe in a JSON array like [example.json](example.json). For the sample, use `Get-Content -Raw example.json | node variance.mjs` in PowerShell or `node variance.mjs < example.json` in a POSIX shell. Expect a delta of 12500 minor units and 12.50 percent.
+
+Supply exactly two pre-aggregated totals with distinct source IDs and matching scope fields. Encode each `minor` amount as an integer string, use a three-letter uppercase currency code, and supply `scale` as a nonnegative integer. The checker uses actual minus budget and rounds percentages to two places, ties away from zero. A zero budget yields `null` for the percentage. A failed check emits a reason on standard error and exits with code 2. Hold the comparison.
+
+Verify access, freshness, aggregation, units and approval independently before using the result. The script accepts the fields as supplied. Its `calculated` result checks arithmetic only. If the tool is unavailable, show the calculation and mark the independent check pending.
+
 ## Worked cases
 
 - As of 2027-01-04, actuals A-14 and approved budget B-3 cover entity E-2, account GL-7, December 2026, EUR at scale 2, accrual basis. Actual is -10500 and budget is -10000 minor units. The delta is -500 and the percentage is -5%. The budget owner reviews the driver before assigning a business interpretation.

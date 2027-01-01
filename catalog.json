@@ -34,6 +34,32 @@
       "skills": [
         "youtube-transcript"
       ]
+    },
+    "quality": {
+      "title": "Workflow Quality",
+      "description": "Investigate failures, preserve corrections, check projects and state transitions, and evaluate skills.",
+      "roles": false,
+      "skills": [
+        "workflow-investigation",
+        "workflow-corrections",
+        "project-verification",
+        "state-model-verification",
+        "skill-reflection",
+        "skill-evaluation"
+      ]
+    },
+    "business": {
+      "title": "Business Decisions",
+      "description": "Prepare evidence for partnership, support, customer record, sales, budget and invoice decisions.",
+      "roles": false,
+      "skills": [
+        "partner-qualification",
+        "support-triage",
+        "crm-duplicate-review",
+        "sales-next-step",
+        "budget-variance",
+        "invoice-reconciliation"
+      ]
     }
   },
   "defaultPacks": [

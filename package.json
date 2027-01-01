@@ -27,6 +27,7 @@
     "examples",
     "docs/DESIGN.md",
     "docs/DELIVERY-GUIDE.md",
+    "docs/WORKFLOW-SKILLS.md",
     "docs/SKILL-INHERITANCE.md",
     "docs/PROJECT-BOOTSTRAP-PROMPT.md"
   ],
