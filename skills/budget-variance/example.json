@@ -1,0 +1,12 @@
+[
+  {
+    "kind": "budget", "id": "B17", "version": "V2", "approved": true,
+    "tenant": "T1", "entity": "E1", "account": "6100", "period": "2026-11",
+    "currency": "USD", "scale": 2, "basis": "accrual", "minor": "100000"
+  },
+  {
+    "kind": "actual", "id": "A42",
+    "tenant": "T1", "entity": "E1", "account": "6100", "period": "2026-11",
+    "currency": "USD", "scale": 2, "basis": "accrual", "minor": "112500"
+  }
+]

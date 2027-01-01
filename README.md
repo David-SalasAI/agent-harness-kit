@@ -2,7 +2,7 @@
 
 One modular kit for building past Prompt #2: best-value agent routing, outcome-driven delivery briefs, portable skills, and safety diagnostics across AI coding harnesses.
 
-> **Status: v0.3.0.** Selectable packs (`routing`, `delivery`, `memory`, `utilities`), opt-in custom-source skill inheritance (`source.json`), global instruction pointer sync, read-only `doctor` audit, and adapters for six harnesses (Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity, Hermes Agent and Freehand) are built and tested on Windows, macOS and Linux. See [docs/DELIVERY-GUIDE.md](docs/DELIVERY-GUIDE.md) for a plain-English walkthrough and [docs/DESIGN.md](docs/DESIGN.md) for the full design.
+> The kit supports selectable packs, custom-source skill inheritance (`source.json`), global instruction pointer sync, a read-only `doctor` audit and six harness adapters. See [the delivery guide](docs/DELIVERY-GUIDE.md), [optional workflow skills](docs/WORKFLOW-SKILLS.md) and [the design](docs/DESIGN.md).
 
 ## Why this exists: getting past the "Prompt #3 Wall"
 
@@ -18,7 +18,7 @@ flowchart LR
 
 - **Across harnesses.** Use the same roles, rules, and skills in Claude Code, Codex, Copilot, Antigravity, Hermes Agent, and Freehand.
 - **Within a harness.** Send each subtask to the role and tier with the best value and capability, stretching your subscription or lowering metered API spend.
-- **Pick only what you want.** Choose packs (`routing`, `delivery`, `memory`, `utilities`) at install time — or install all four (default).
+- **Pick only what you want.** Keep the four defaults, add a pack or select one task at a time. See [workflow skills](docs/WORKFLOW-SKILLS.md) for examples.
 
 ### Choose what you install
 
@@ -28,6 +28,10 @@ flowchart LR
 | `delivery` *(default)* | `delivery-brief` skill (`route.mjs`, `routing.md`, `guidance.json`) + examples & plain-English guide | Turning ideas into **`B+`** briefs (new projects), **`A+`** bundles (active backlogs), or **`C`/`C+`** risk checklists |
 | `memory` *(default)* | `cross-harness-memory` skill | Sharing 3-layer Markdown memory (`.agents/memory`, `.local/memory`, personal) and `HANDOFF.md` switches across harnesses |
 | `utilities` *(default)* | `youtube-transcript` skill | Extracting verbatim YouTube transcripts cleanly |
+| `quality` *(optional)* | Six skills for investigation, correction, verification, reflection and evaluation | Improving a repeated workflow and testing it before automation |
+| `business` *(optional)* | Six skills for partnership, support, customer records, sales, budgeting and invoices | Preparing a decision with evidence and exceptions for a human owner |
+
+Use `--include-skill support-triage` to add one skill to the defaults. An explicit `--packs` list replaces the selection. Use `--packs routing,delivery,memory,utilities,quality` to keep the four defaults and add `quality`. Preview the full plan before applying because omitted managed items and roles can be removed. **Both `--packs all` and custom sources with `"inherit": "all"` pick up the new packs** unless excluded.
 
 New to software engineering? Start with **[Building Past Prompt #2 (docs/DELIVERY-GUIDE.md)](docs/DELIVERY-GUIDE.md)** — diagrams, anecdotes, and a plain-English glossary included.
 
@@ -86,7 +90,7 @@ Once published to npm as `harness-kit`, the same commands run as `npx harness-ki
 | `--harness claude,codex,copilot,antigravity,hermes,freehand` | The harnesses to act on. Default at user scope: those whose home folder exists (`~/.claude`, `~/.codex`, `~/.copilot`, `~/.gemini/antigravity` or `~/.gemini/config`, Hermes' home, `~/.freehand`, or the folder their `--<id>-home` flag or environment variable names); the others are reported as "skipped: not installed". Naming a harness installs it even when its folder is absent. Default at project scope: all except Hermes Agent, which supports user scope only (naming it there is an error) |
 | `--scope user` or `--scope project` | Install for you (default), or into a repository so the roles travel with it (`--project <dir>`, default: the current folder). A default project run now also writes `.freehand/commands/` |
 | `--skills auto`, `link` or `copy` | Link skills where that is sound (a junction on Windows, a symbolic link elsewhere), otherwise copy. `auto` links only from a stable source: a source inside `node_modules`, a package cache or the temporary folder is copied. Antigravity always gets copies, because it skips linked skills |
-| `--packs <ids|all>` | Built-in packs to install, comma-separated (`routing`, `delivery`, `memory`, `utilities`, or `all`; default: all default packs in `catalog.json`) |
+| `--packs <ids\|all>` | Comma-separated built-in packs (`routing`, `delivery`, `memory`, `utilities`, `quality`, `business`) or `all`. Omit for the four defaults in `catalog.json`. |
 | `--no-roles` | Do not install generated subagent role files (useful if you only want skills such as `delivery-brief`) |
 | `--include-skill <name>` | Add a skill on top of selected packs (repeatable or comma-separated) |
 | `--exclude-skill <name>` | Omit a skill from selected packs (repeatable or comma-separated) |
@@ -139,7 +143,7 @@ Agent files are regenerated: edit the role source or the overrides, not the gene
 
 ## Skills
 
-The kit installs six portable skills (grouped into selectable packs in [catalog.json](catalog.json)), each a folder under [skills/](skills/) with a `SKILL.md`:
+The four default packs contain the six skills below. The [twelve optional workflow skills](docs/WORKFLOW-SKILLS.md) use the same [catalog](catalog.json) and [skill folder](skills/) format.
 
 | Skill | Pack | For |
 |---|---|---|
@@ -182,7 +186,9 @@ Model families such as Kimi are not harnesses. They enter through the tier table
 
 ## Credits
 
-The method borrows ideas, not code, from:
+Sources of inspiration include the following projects and talks.
+
+- [pstack](https://github.com/cursor/plugins/tree/main/pstack), [the earlier talk](https://www.youtube.com/watch?v=O_zcc6Xl12g) and [the longer interview](https://www.youtube.com/watch?v=7_kbBlaCQ9k&t=1303s) informed the investigation, correction and verification approach. The workflow skill code and business examples were written for this kit. Sources reviewed 2027-01-01.
 
 - [agulhas-labs/claude-plugins](https://github.com/agulhas-labs/claude-plugins) (Apache-2.0): pass/fail gates on handoffs, a fresh-context reviewer, one job per agent, and context-budget checkpoints.
 - [A Medium article by Altair AI Solutions](https://medium.com/@altairaisolutions/fable-5-2-prompts-for-most-dangerous-llm-in-history-that-will-f-cking-change-you-full-c1b40a15c285) on configuring Claude Fable 5.2 for multi-agent work: routing subagents to cheaper models and keeping judgement on the main session.

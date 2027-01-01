@@ -77,15 +77,16 @@ To opt in, a custom source adds `<source>/source.json`:
 
 Field semantics (proposed):
 - `schemaVersion`: must be `1` (unknown fields or versions fail validation at plan time, before any writes).
-- `skills.inherit`: `"none"` (identical to omitting `source.json`), `"selected"` (recommended default when opting in: inherit only `include`), or `"all"` (inherit every bundled skill not listed in `exclude`).
+- `skills.inherit`: `"none"` (identical to omitting `source.json`), `"selected"` (recommended default when opting in: inherit the union of `include` and skills in `includePacks`), or `"all"` (inherit every bundled skill not listed in `exclude`).
 - `skills.include`: array of bundled skill names to inherit (`"selected"` mode only; must be omitted or empty in `"none"` and `"all"` modes).
-- `skills.exclude`: array of bundled skill names to keep absent (`"all"` mode only; must be omitted or empty in `"none"` and `"selected"` modes, since `"selected"` already omits any bundled skill not in `include`).
-- `skills.overrides`: map of `<skillName> -> { reason?, basedOn? }` (disallowed in `"none"` mode). In `"selected"` mode, every key in `overrides` must also appear in `include` (`include` remains the authoritative list of inherited/overridden bundled skills). Every `<source>/skills/<name>` folder whose `<name>` matches a bundled kit skill **must** be declared in `overrides` when `inherit` is `"selected"` or `"all"` (and `overrides ∩ exclude` is rejected, as is any `overrides` entry missing `<source>/skills/<name>` on disk). Requiring `overrides` whenever a local skill shadows any bundled skill name prevents stale duplicated skills from silently escaping drift checks.
+- In `"selected"` mode, `skills.includePacks` accepts catalog pack IDs. This selects the skills in each pack, including future additions. To limit adoption to specific names, use `skills.include` alone. See [workflow skills](WORKFLOW-SKILLS.md).
+- In `"all"` mode, `skills.exclude` omits the listed bundled skills. Leave it empty or omit it for other modes.
+- `skills.overrides`: map of `<skillName> -> { reason?, basedOn? }` (disallowed in `"none"` mode). In `"selected"` mode, every key in `overrides` must be selected by `include` or `includePacks`. Every `<source>/skills/<name>` folder whose `<name>` matches a bundled kit skill **must** be declared in `overrides` when `inherit` is `"selected"` or `"all"` (and `overrides ∩ exclude` is rejected, as is any `overrides` entry missing `<source>/skills/<name>` on disk). Requiring `overrides` whenever a local skill shadows any bundled skill name prevents stale duplicated skills from silently escaping drift checks.
 
 Validation rules (fail closed with `UsageError` before planning changes):
 - Reject unknown keys or invalid skill names (`NAME_PATTERN`).
-- Reject non-empty `include` outside `"selected"`, non-empty `exclude` outside `"all"`, and any `overrides` in `"none"`.
-- In `"selected"` mode, reject any `overrides` key omitted from `include`.
+- Reject non-empty `include` or `includePacks` outside `"selected"`, non-empty `exclude` outside `"all"`, and any `overrides` in `"none"`.
+- In `"selected"` mode, reject any `overrides` key omitted from both direct and pack selections.
 - Reject `overrides ∩ exclude` overlaps and any `overrides` key whose `<source>/skills/<name>` folder does not exist on disk.
 - Reject any `<source>/skills/<name>` matching a bundled skill name that is absent from `overrides` (when `inherit` is `"selected"` or `"all"`).
 - Reject malformed `basedOn` values (must match `^sha256:[0-9a-f]{64}$`).
@@ -97,13 +98,15 @@ Validation rules (fail closed with `UsageError` before planning changes):
 | **Built-in user (no `--source`)** | Completely unchanged. |
 | **Existing `--source` user (no `source.json`)** | Completely unchanged (full replacement). |
 | **Private skill (only in `<source>/skills`)** | Resolved from `<source>/skills/<name>`, origin `private` (requires `<name>` not to match a bundled skill). |
-| **Inherited skill (only in `include` / `"all"`)** | Resolved from `<packageRoot>/skills/<name>`, origin `bundled`. |
+| **Inherited skill (via `include`, `includePacks` or `"all"`)** | Resolved from `<packageRoot>/skills/<name>`, origin `bundled`. |
 | **Explicit override (in `<source>/skills` AND `overrides`)** | Resolved from `<source>/skills/<name>`, origin `override`; `doctor` checks `basedOn` against current bundled skill `sourceDigest`. |
 | **Undeclared name collision** | Plan stops with a `UsageError` naming the colliding skill and asking to either add it to `overrides` or remove the duplicate folder from `<source>/skills`. |
-| **Excluded skill (`exclude` in `"all"`, or omitted from `include` in `"selected"`)** | Never installed; if previously installed by the kit, removed on next `apply` (respecting modified-copy protection). Remains absent when new kit versions ship. |
+| **Excluded skill (`exclude` in `"all"`, or outside the selected names and packs in `"selected"`)** | Never installed; if previously installed by the kit, removed on next `apply` (respecting modified-copy protection). Recheck pack membership after upgrades. |
 | **Renamed or removed bundled skill** | If named in `include` or `overrides`, plan fails closed with a clear error naming the missing bundled skill (no silent drop). If named only in `exclude`, `doctor` emits a warning. |
-| **New bundled skill ships** | Under `"selected"`, not auto-installed; `doctor` reports it under "Available bundled skills not included". Under `"all"`, auto-installed unless listed in `exclude`. |
+| **New bundled skill ships** | Under `"selected"`, a new member of an included pack joins the next apply. Other additions stay outside the selection but can still collide with a local skill. Under `"all"`, the next apply includes new skills unless excluded. |
 | **Rollback to replacement mode** | Set `"inherit": "none"` or remove `source.json`, preview with `plan`, then run `apply`. |
+
+Before upgrading a custom source, check for newly bundled names and membership changes in `includePacks`. For example, a local `support-triage` blocks planning in `"selected"` mode even when `business` is absent from `includePacks`. Rename the local skill or declare `support-triage` in `skills.overrides` and select it through `skills.include` or the `business` pack in `skills.includePacks`. When a skill leaves a pack listed in `includePacks`, it can fall out of the selection. Keep it in `skills.include` if it is still bundled and you want to retain it. Review `plan` for removals before applying.
 
 ### 3.3 Conflict detection: mechanical vs. human review
 
@@ -126,7 +129,7 @@ Validation rules (fail closed with `UsageError` before planning changes):
 - `plan` and `plan --json` record only metadata per skill: `name`, `origin` (`bundled` | `private` | `override`), resolved `source` path, `sourceDigest`, and `upstreamStatus` (`in-sync` | `upstream-changed` | `untracked` when `basedOn` is omitted).
 - `doctor` and `doctor --json` report:
   - Inventory of installed skills with `origin`, `sourceDigest` (12-hex prefix in human table, full `sha256:<64-hex>` in `--json` and drift messages so users can copy it directly into `basedOn`), and `upstreamStatus`.
-  - Warnings when an override's `basedOn` digest no longer matches the bundled skill (`upstream-changed`), or when new bundled skills exist outside `include` in `"selected"` mode.
+  - Warnings when an override's `basedOn` digest no longer matches the bundled skill (`upstream-changed`), or when new bundled skills exist outside selected names and packs in `"selected"` mode.
   - Zero private file contents, skill bodies, or `override.reason` secrets are printed in `doctor` or `plan` output (keep `reason` optional and omitted from shared telemetry/logs, or display only counts/status by default).
 - **Reviewing upstream changes before adopting:** When `doctor` flags `upstream-changed` for an override, the user runs a local `diff` between `<packageRoot>/skills/<name>` and `<source>/skills/<name>` (or copies the new bundled skill into a comparison path), decides whether to retire the override (moving private rules into a separate private skill) or update `basedOn` to the new bundled `sha256:...` digest printed by `doctor`.
 

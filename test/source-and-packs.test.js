@@ -1,5 +1,6 @@
 // Behavioral tests for built-in packs (catalog.json), install/delivery settings, and opt-in source.json skill inheritance.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -110,6 +111,58 @@ test('built-in default installs all default packs and roles; --packs utilities i
   assert.equal(fs.existsSync(path.join(home, '.claude', 'skills', 'engineering-handoffs')), false);
   assert.ok(fs.existsSync(path.join(home, '.claude', 'skills', 'youtube-transcript', 'SKILL.md')));
   assert.equal(fs.readFileSync(foreignAgent, 'utf8'), '# User agent\n');
+});
+
+const business = [
+  'budget-variance', 'crm-duplicate-review', 'invoice-reconciliation',
+  'partner-qualification', 'sales-next-step', 'support-triage',
+];
+const quality = [
+  'project-verification', 'skill-evaluation', 'skill-reflection',
+  'state-model-verification', 'workflow-corrections', 'workflow-investigation',
+];
+
+test('workflow packs are separate, optional, removable and include a working offline helper', (t) => {
+  const { home } = makeScratch(t);
+  const shared = path.join(home, '.agents', 'skills');
+  const apply = (...args) => {
+    const result = runCli(['apply', '--home', home, '--skills', 'copy', '--json', ...args], { home });
+    assert.equal(result.code, 0, result.err);
+    return result.json;
+  };
+  const installed = () => fs.readdirSync(shared).filter(name => fs.existsSync(path.join(shared, name, 'SKILL.md'))).sort();
+  assert.equal(apply('--packs', 'quality').installRoles, false);
+  assert.deepEqual(installed(), quality);
+  assert.equal(apply('--packs', 'business').installRoles, false);
+  assert.deepEqual(installed(), business);
+  const dir = path.join(shared, 'budget-variance');
+  const result = spawnSync(process.execPath, ['variance.mjs'], {
+    cwd: dir, input: fs.readFileSync(path.join(dir, 'example.json')), encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).deltaMinor, '12500');
+  assert.equal(apply('--packs', 'all').installRoles, true);
+  const expanded = installed();
+  assert.equal(apply().installRoles, true);
+  const defaults = installed();
+  assert.equal(defaults.length, 6);
+  assert.deepEqual(expanded, [...business, ...quality, ...defaults].sort());
+  assert.ok(!fs.existsSync(dir));
+  apply('--include-skill', 'support-triage');
+  assert.deepEqual(installed(), [...defaults, 'support-triage'].sort());
+});
+
+test('a private source can select one workflow pack and a single skill from the other', (t) => {
+  const { root, home } = makeScratch(t);
+  const src = makeCustomSource(root, {
+    manifest: { schemaVersion: 1, skills: { inherit: 'selected', includePacks: ['quality'], include: ['support-triage'] } },
+  });
+  const res = runCli(['apply', '--home', home, '--source', src, '--skills', 'copy', '--json'], { home });
+  assert.equal(res.code, 0, res.err);
+  for (const name of [...quality, ...business]) {
+    const selected = quality.includes(name) || name === 'support-triage';
+    assert.equal(fs.existsSync(path.join(home, '.claude', 'skills', name, 'SKILL.md')), selected, name);
+  }
 });
 
 test('--no-roles, --include-skill, --exclude-skill, and unknown pack/skill validation', (t) => {
@@ -376,6 +429,9 @@ test('inherit:all respects exclude and doctor warns on unknown excluded bundled 
   assert.equal(fs.existsSync(path.join(home, '.claude', 'skills', 'youtube-transcript')), false);
   assert.ok(fs.existsSync(path.join(home, '.claude', 'skills', 'engineering-handoffs', 'SKILL.md')));
   assert.ok(applied.json.warnings.some((w) => w.includes('old-removed-skill')));
+  for (const name of [...quality, ...business]) {
+    assert.ok(fs.existsSync(path.join(home, '.claude', 'skills', name, 'SKILL.md')), name);
+  }
 
   const doc = runCli(['doctor', '--home', home, '--source', src, '--json'], { home });
   assert.equal(doc.code, 0, doc.err);
