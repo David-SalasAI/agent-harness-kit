@@ -64,6 +64,7 @@ test('ambiguous, incomparable and malformed totals hold without a result', () =>
     [budget, { ...actual, id: budget.id }], [budget, { ...actual, minor: 12.5 }],
     [budget, { ...actual, minor: '1e3' }], [budget, { ...actual, minor: '01' }],
     [{ ...budget, basis: undefined }, { ...actual, basis: undefined }],
+    [{ ...budget, currency: 'usd' }, { ...actual, currency: 'usd' }],
     [{ ...budget, scale: -2 }, { ...actual, scale: -2 }],
   ]) run(rows, 2);
 });
