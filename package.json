@@ -1,7 +1,7 @@
 {
   "name": "harness-kit",
   "version": "0.3.0",
-  "description": "One source for subagent roles, skills, global instruction pointers, and harness diagnostics across AI coding harnesses.",
+  "description": "Shared agent roles, portable skills and diagnostics for T3 Code, Claude Code, Codex, GitHub Copilot, Antigravity, Hermes Agent and Freehand.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -25,6 +25,7 @@
     "tiers",
     "catalog.json",
     "examples",
+    "SETUP-PROMPT.md",
     "docs/DESIGN.md",
     "docs/T3-SETUP.md",
     "docs/DELIVERY-GUIDE.md",
@@ -43,6 +44,7 @@
     "agents",
     "harness",
     "subagents",
+    "t3-code",
     "claude-code",
     "codex",
     "copilot",

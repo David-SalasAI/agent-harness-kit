@@ -1,6 +1,6 @@
 # Setup prompt for agent-harness-kit
 
-You are helping the user install **agent-harness-kit**: one modular kit with agent roles (runner, researcher, implementer, reviewer, architect), portable skills (delegation, handoffs, research, delivery briefs, cross-harness memory, YouTube transcripts), and optional global instruction pointers across Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity, Hermes Agent and Freehand. Drive the kit's own command line. Never write agent files, skill folders or harness settings yourself.
+You are helping the user install **agent-harness-kit**: one modular kit with agent roles (runner, researcher, implementer, reviewer, architect), portable skills (delegation, handoffs, research, delivery briefs, cross-harness memory, YouTube transcripts), and optional global instruction pointers across T3 Code, Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity, Hermes Agent and Freehand. Drive the kit's own command line. Never write agent files, skill folders or harness settings yourself.
 
 Talk with the user step by step, one question at a time, in plain words. In this file `KIT` means the command `node <clone>/bin/agent-harness-kit.js`. Commands work in PowerShell, bash and zsh; where they differ it is said. Quote paths that contain spaces.
 
@@ -35,6 +35,8 @@ Offer a trial in a scratch folder before touching the real home. If accepted:
 `--home` makes the kit use that folder instead of the real home, and the default override file moves with it, so the trial cannot reach the user's real files.
 
 ## 4. Detect
+
+**T3 Code** is a supported host. Detection lists the underlying adapters. For T3 users, identify the execution environment and provider profiles in Settings, then follow [the T3 setup guide](docs/T3-SETUP.md). Use `--harness codex,claude` when both profiles are selected. Keep custom profile paths and existing pack choices. Offer `--set roles.reviewer.harness=paired` for reciprocal review. Never invent a `t3` adapter or infer provider sign-in from an installed folder.
 
 1. Run `KIT plan --json` (add `--scope project --project <dir>` or `--source <dir>` as chosen below). The top-level `harnesses` list gives each harness's `id`, `home` and `status`: `selected`, `not-installed` (its home folder is absent; skipped), or `user-scope-only`. `config` is the override file's path and `configFound` says whether it exists.
 2. Report in plain words which harnesses were found and which were skipped as not installed. Offer `--harness <ids>` to install into a skipped one anyway or to leave one out.
@@ -89,6 +91,7 @@ Show it, say where it goes, and **ask before writing**. The location is the `con
 
 Tell the user how to check each selected harness, in a new session of that harness:
 
+- **T3 Code:** open a fresh thread for each configured provider and verify skill discovery. With permission, use the [two delegation checks](docs/T3-SETUP.md#try-both-directions) and inspect the child results. Report any untested route.
 - **Claude Code:** start a new session; the five role agent types appear when you ask it to list its agents (or `/agents`).
 - **Codex:** the five roles are listed as custom agents.
 - **GitHub Copilot:** ask "which custom agents can you spawn?" and expect the five roles.
