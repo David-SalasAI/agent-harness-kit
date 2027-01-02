@@ -1,8 +1,10 @@
 # agent-harness-kit
 
-One modular kit for building past Prompt #2: best-value agent routing, outcome-driven delivery briefs, portable skills, and safety diagnostics across AI coding harnesses.
+Share agent roles and skills across **[T3 Code](docs/T3-SETUP.md)**, Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity, Hermes Agent and Freehand.
 
-> The kit supports selectable packs, custom-source skill inheritance (`source.json`), global instruction pointer sync, a read-only `doctor` audit and six harness adapters. See [the delivery guide](docs/DELIVERY-GUIDE.md), [optional workflow skills](docs/WORKFLOW-SKILLS.md) and [the design](docs/DESIGN.md).
+> **Using T3 Code?** Install the kit in the provider profiles that run your threads. [Set up Claude Code and Codex for two-way review](docs/T3-SETUP.md#choose-a-default-reviewer) on one machine or across linked environments.
+
+The kit includes six installation adapters, selectable packs, skill inheritance (`source.json`), global instruction pointers and a read-only `doctor` audit. See [the delivery guide](docs/DELIVERY-GUIDE.md), [optional workflow skills](docs/WORKFLOW-SKILLS.md) and [the design](docs/DESIGN.md).
 
 ## Why this exists: getting past the "Prompt #3 Wall"
 
@@ -16,7 +18,7 @@ flowchart LR
   B --> C["3. Independent Inspection\n(Fresh reviewer tries to break it)"]
 ```
 
-- **Across harnesses.** Use the same roles, rules, and skills in Claude Code, Codex, Copilot, Antigravity, Hermes Agent, and Freehand.
+- **Across harnesses.** Keep one set of roles and skills when switching between a standalone provider and T3 Code. Choose a reviewer from a different lab than the author.
 - **Within a harness.** Send each subtask to the role and tier with the best value and capability, stretching your subscription or lowering metered API spend.
 - **Pick only what you want.** Keep the four defaults, add a pack or select one task at a time. See [workflow skills](docs/WORKFLOW-SKILLS.md) for examples.
 
@@ -61,6 +63,8 @@ If you build your own harness on a model API, it is metered. Give it an adapter 
 - **Safe installation.** One Node.js command generates each harness's native agent files and links the skills. It shows a plan by default, applies only when asked, never deletes a file it did not generate, and leaves alone a skill copy you have edited.
 
 ## Install with your AI harness
+
+For T3 Code, [choose the provider profiles](docs/T3-SETUP.md) on the machine running the thread. Use `--harness codex,claude` for both providers. There is no separate `--harness t3` target.
 
 Paste this line into any AI coding harness that can run shell commands, and answer its questions:
 
@@ -161,7 +165,7 @@ Each harness reads them from its own place: Claude Code from `~/.claude/skills`;
 
 [Set up Codex → Claude and Claude → Codex](docs/T3-SETUP.md). Set `roles.reviewer.harness=paired` to generate both directions in one pass. The parent uses [intent and impact](skills/adversarial-review/SKILL.md) to choose medium, high or the highest approved effort. The guide covers provider accounts, directional machine links, reciprocal reviewer defaults and two short dispatch tests.
 
-Use the routing pack in the provider profile that runs the thread. In T3 the parent uses [T3 Code's orchestration tools](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/subagents.md) for cross-provider work and fresh reviews. Eligible same-provider work can stay native. For example, a Codex thread with `roles.reviewer.harness=claude` checks the approved Claude provider and sends it the review directly. Outside T3 the configured cross-lab reviewer still uses its CLI.
+Use the routing pack in the provider profile that runs the thread. In T3 the parent uses [T3 Code's orchestration tools](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/subagents.md) for cross-provider work and fresh reviews. Eligible same-provider work can stay native. For example, with `roles.reviewer.harness=paired` a Claude-authored change goes directly to the approved Codex reviewer. Outside T3 the configured cross-lab reviewer still uses its CLI.
 
 Refresh copied skills and regenerate existing cross-lab roles when upgrading. Check custom overrides of `agent-delegation`. Only a running T3 thread can establish tool access, provider availability and actual execution. If isolation alone blocks an independent Claude review, keep it pending until the [separately authorized standalone procedure](docs/T3-SETUP.md#standalone-isolated-review) returns adequate evidence. The kit never launches it automatically. See [routing and verification](docs/DESIGN.md#t3-code-orchestration).
 
@@ -169,6 +173,7 @@ Refresh copied skills and regenerate existing cross-lab roles when upgrading. Ch
 
 | Harness | Status | Billing | Notes |
 |---|---|---|---|
+| [T3 Code](docs/T3-SETUP.md) | Supported through provider profiles and T3 orchestration | Depends on the selected provider account | Two-way Claude Code and Codex routing is configured through the kit. Live T3 handoffs and [Antigravity plugin discovery](docs/T3-SETUP.md#antigravity-in-t3-code) remain unverified. |
 | Claude Code | built | Subscription, or metered with an API key | Agent files with model and effort per role; user and project scope |
 | OpenAI Codex | built | Subscription, or metered with an API key | Custom agents with model and reasoning effort per role; user and project scope |
 | GitHub Copilot | built | Subscription: monthly AI credits, priced per token (since June 2026) | Custom agents with a pinned model per role; Auto/Fusion opt-in (set every Copilot tier to `null`, below). For the Copilot CLI and Copilot in VS Code; project scope not yet confirmed by a real run in VS Code |

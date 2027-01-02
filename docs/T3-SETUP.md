@@ -1,5 +1,9 @@
 # T3 Code setup for Codex and Claude Code
 
+T3 Code is a supported host for the kit. The kit installs roles and skills in the provider profiles that T3 uses. For Claude Code and Codex together, select `--harness codex,claude`. If both already use the profiles where you installed the kit, check the existing setup before applying anything.
+
+**Verification status (2 January 2027).** Installation checks covered both review directions and a separate Antigravity plugin folder. Live T3 delegation in either direction and plugin discovery inside an Antigravity thread remain unverified. The checks below show how to confirm them on your system.
+
 Choose the **parent provider**, **destination provider** and **destination machine** separately. A Codex thread can ask Claude to do work and a Claude thread can ask Codex. Both threads can start on the same machine. A machine link is needed only when work crosses machines.
 
 ## Set up the provider accounts
@@ -8,6 +12,16 @@ Choose the **parent provider**, **destination provider** and **destination machi
 2. Install the routing pack under the same OS user and profile as each provider. In a checkout of the kit, preview with `node bin/agent-harness-kit.js plan --harness codex,claude --packs routing`. For an existing install, retain its source, config and other selected packs. Inspect the plan, then use `apply` in place of `plan`, followed by `doctor` and another `plan`. On a host with just Claude use `--harness claude`. Custom profiles may require `--claude-home`, `--codex-home` and `--agents-skills-dir`. Check any local override of `agent-delegation`. Start fresh threads after changes.
 3. For remote work open **Settings → Environments** on the machine running the parent. Drag from its **+** to the destination, or use **Linked environments → Link**. Start with **Supervised**. Check the arrow and `t3 environment list --json` on the source. An app connection, PR sharing and load balancing do not create this link. Links are directional and do not chain.
 4. Example with workstation A and server B. If both parents run on A, install both providers there. A → B lets either parent target an installed provider on B. For a Claude parent **running on B** to send work to Codex on A, also authorize B → A. Consider the added access before enabling a reverse link. Reachability alone says nothing about the provider login.
+
+## Antigravity in T3 Code
+
+Check which Antigravity home the T3 provider instance uses. If it has a separate home, preview the plugin installation there from the kit root. Replace the placeholder with the verified path. Retain any custom source, config and pack selections.
+
+```sh
+node bin/agent-harness-kit.js plan --harness antigravity --antigravity-home "<provider-home>"
+```
+
+Review the plugin destination before applying. With approval, repeat with `apply`, then `doctor` and `plan` using the same flags. Preserve unrelated instruction files. In a fresh T3 Antigravity thread, check whether the expected roles and skills are available. A clean plan confirms files on disk. Only the live check establishes that the thread loaded them.
 
 ## Try both directions
 
@@ -85,6 +99,6 @@ Compare `packetSha256`, `base`, `revision`, `executedModel` and `requestedEffort
 
 ## Verification and sources
 
-Checked 2 January 2027 against T3 Code 0.1.18 [provider setup for Codex](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/providers-codex.md) and [Claude Code](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/providers-claude.md), [machine links](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/remote-access.md#link-another-environment), [subagents](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/subagents.md), [thread rules](https://github.com/pingdotgg/t3code/blob/v0.1.18/packages/provider-core/src/server/orchestrationInstructions.ts#L25-L40) and [target fields](https://github.com/pingdotgg/t3code/blob/v0.1.18/packages/contracts/src/orchestratorMcp.ts#L120-L165).
+Checked 2 January 2027 against T3 Code 0.1.18 [provider setup for Codex](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/providers-codex.md), [Claude Code](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/providers-claude.md), [Antigravity](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/providers-antigravity.md), [machine links](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/remote-access.md#link-another-environment), [subagents](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/subagents.md), [thread rules](https://github.com/pingdotgg/t3code/blob/v0.1.18/packages/provider-core/src/server/orchestrationInstructions.ts#L25-L40) and [target fields](https://github.com/pingdotgg/t3code/blob/v0.1.18/packages/contracts/src/orchestratorMcp.ts#L120-L165).
 
 Claude Code [CLI options](https://code.claude.com/docs/en/cli-reference), [safe mode limits](https://code.claude.com/docs/en/debug-your-config#test-against-a-clean-configuration) and [credential precedence](https://code.claude.com/docs/en/authentication#credential-precedence) were checked the same day. A Linux synthetic review returned the deliberate boundary error with the requested model and no reported effort. The two T3 prompts are operator checks, separate from that standalone test.
