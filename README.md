@@ -156,6 +156,12 @@ The four default packs contain the six skills below. The [twelve optional workfl
 
 Each harness reads them from its own place: Claude Code from `~/.claude/skills`; Codex, GitHub Copilot, Hermes Agent and Freehand from the shared `~/.agents/skills` (Hermes through `skills.external_dirs`; Freehand from `<its home>/skills` when its home is not `~/.freehand`); Antigravity from copies inside the kit's plugin. At project scope the folders are `.claude/skills`, `.agents/skills` and the plugin's `skills/` (see [the locations table](docs/DESIGN.md#6-scope-and-locations)). Use `--packs` / `--include-skill` / `--exclude-skill` to pick built-in items, or `--source` with an optional `source.json` to inherit selected bundled skills alongside your private ones (see [docs/SKILL-INHERITANCE.md](docs/SKILL-INHERITANCE.md)).
 
+## T3 Code
+
+Use the routing pack in the provider profile that runs the thread. In T3 the parent uses [T3 Code's orchestration tools](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/subagents.md) for cross-provider work and fresh reviews. Eligible same-provider work can stay native. For example, a Codex thread with `roles.reviewer.harness=claude` checks the approved Claude provider and sends it the review directly. Outside T3 the configured cross-lab reviewer still uses its CLI.
+
+Refresh copied skills and regenerate existing cross-lab roles when upgrading. Check custom overrides of `agent-delegation`. The kit supplies instructions. Only a running T3 thread can establish tool access, provider availability and actual execution. A required restriction T3 cannot enforce keeps the review open. See [routing and verification](docs/DESIGN.md#t3-code-orchestration).
+
 ## Harness support
 
 | Harness | Status | Billing | Notes |
