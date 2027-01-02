@@ -8,6 +8,9 @@ import { pathToFileURL } from 'node:url';
 
 const tested = '2.1.358';
 const limit = 256 * 1024;
+export const probeMs = 30_000;
+export const reviewMs = 900_000;
+export const operatorMs = 4 * probeMs + reviewMs + 120_000;
 const policy = ['managed-settings.json', 'managed-settings.d', 'managed-mcp.json', 'remote-settings.json', 'remote-settings'];
 const settings = JSON.stringify({
   disableAllHooks: true, enableArtifact: false,
@@ -105,7 +108,7 @@ function windowsRuntime(home, windows) {
 }
 
 // Test seam for synthetic processes. The executable accepts no binary, directory or settings override.
-export function runReview(args, raw, { home, exists, execute, windows }) {
+export function runReview(args, raw, { home, exists, execute, windows, account }) {
   const [action, model, effort] = args;
   const check = action === '--check' && args.length === 1;
   requireCheck(check || (action === '--review' && args.length === 3
@@ -137,7 +140,12 @@ export function runReview(args, raw, { home, exists, execute, windows }) {
   requireCheck(auth.loggedIn === true && auth.authMethod === 'claude.ai' && auth.apiProvider === 'firstParty'
     && auth.subscriptionType === 'max' && (!auth.apiKeySource || auth.apiKeySource === 'none'),
   'Expected first-party Claude Max sign-in.');
-  const status = { cli: tested, authMethod: auth.authMethod, provider: auth.apiProvider, subscription: auth.subscriptionType };
+  if (account !== undefined) {
+    requireCheck(typeof auth.email === 'string' && auth.email.trim() && typeof auth.orgId === 'string' && auth.orgId.trim()
+      && createHash('sha256').update(JSON.stringify([auth.email, auth.orgId])).digest('hex') === account,
+    'Approved review account changed.');
+  }
+  const status = { ...(account === undefined ? {} : { accountPinVerified: true }), cli: tested, authMethod: auth.authMethod, provider: auth.apiProvider, subscription: auth.subscriptionType };
   checkPolicy();
   if (check) return { ...status, status: 'preflight-only' };
   const output = call(['-p', ...isolation, '--tools', '', '--disallowedTools', 'mcp__*', '--disable-slash-commands',
@@ -197,12 +205,12 @@ async function main() {
       mkdirSync(temp);
     }
     result = runReview(args, Buffer.concat(chunks), {
-      home, exists: file => Boolean(lstatSync(file, { throwIfNoEntry: false })),
+      home, account: process.env.HARNESS_REVIEW_ACCOUNT, exists: file => Boolean(lstatSync(file, { throwIfNoEntry: false })),
       windows: onWindows ? {
         systemRoot: process.env.SystemRoot, programFiles: process.env.ProgramFiles,
         programFiles64: process.env.ProgramW6432, programFiles32: process.env['ProgramFiles(x86)'], temp,
         readRegistry(powershell, argv, env) {
-          const proc = spawnSync(powershell, argv, { env, cwd, timeout: 30_000, killSignal: 'SIGKILL',
+          const proc = spawnSync(powershell, argv, { env, cwd, timeout: probeMs, killSignal: 'SIGKILL',
             windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 });
           return registryClear(proc);
         },
@@ -211,7 +219,7 @@ async function main() {
         const reviewing = argv[0] === '-p';
         phase = reviewing ? 'review, packet may have been sent to Claude' : argv[0] === '--version'
           ? 'version check, no packet sent to Claude' : 'authentication, no packet sent to Claude';
-        const proc = spawnSync(cli, argv, { ...opts, cwd, timeout: reviewing ? 900_000 : 30_000, killSignal: 'SIGKILL',
+        const proc = spawnSync(cli, argv, { ...opts, cwd, timeout: reviewing ? reviewMs : probeMs, killSignal: 'SIGKILL',
           windowsHide: true, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
         requireCheck(!proc.error && proc.status === 0, 'CLI failed. Check the outcome before any further action.');
         return proc.stdout;

@@ -221,3 +221,17 @@ test('Windows cleanup removes its cache but preserves unexpected work files', t 
   removeWindowsScratch(root, work, temp);
   assert.ok(!existsSync(root));
 });
+
+test('a pinned operator account must match before any packet is sent', () => {
+  const f = fixture();
+  f.auth.orgId = 'synthetic';
+  f.account = createHash('sha256').update(JSON.stringify([f.auth.email, f.auth.orgId])).digest('hex');
+  assert.equal(runReview(args, raw, f).status, 'review-returned');
+  for (const changed of [{ orgId: 'other' }, { email: 'other' }, { orgId: null }]) {
+    const other = fixture();
+    other.account = f.account;
+    Object.assign(other.auth, { orgId: 'synthetic' }, changed);
+    assert.throws(() => runReview(args, raw, other), /account changed/);
+    assert.equal(other.calls.length, 2);
+  }
+});
