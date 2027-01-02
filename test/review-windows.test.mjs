@@ -61,13 +61,16 @@ test('Windows review launcher is a GUI-subsystem executable that waits for one p
 });
 
 test('Windows setup rejects a launcher that fails its self-check', windows, t => {
-  const { dir, build } = fixture(t);
+  const { dir, build, launcher } = fixture(t);
   const setup = join(dir, 'register-review-task.ps1');
   copyFileSync(script, setup);
   writeFileSync(join(dir, 'review-windowless.cs'), 'class Broken { static int Main() { return 63; } }');
   const compiled = build(process.execPath, setup);
   assert.notEqual(compiled.status, 0);
   assert.match(compiled.stderr, /self-check failed/);
+  assert.equal(existsSync(launcher), false);
+  const retry = build();
+  assert.equal(retry.status, 0, retry.stdout + retry.stderr);
 });
 
 test('terminating the launcher also ends the active operator', windows, async t => {
