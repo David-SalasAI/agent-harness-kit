@@ -169,6 +169,8 @@ Use the routing pack in the provider profile that runs the thread. In T3 the par
 
 Refresh copied skills and regenerate existing cross-lab roles when upgrading. Check custom overrides of `agent-delegation`. Only a running T3 thread can establish tool access, provider availability and actual execution. If isolation alone blocks an independent Claude review, keep it pending until the [separately authorized standalone procedure](docs/T3-SETUP.md#standalone-isolated-review) returns adequate evidence. Only an independently configured [review inbox operator](docs/T3-SETUP.md#review-inbox) can process standing approvals. Normal installation leaves it off. See [routing and verification](docs/DESIGN.md#t3-code-orchestration).
 
+On Windows, [register or upgrade the private review task](docs/T3-SETUP.md#windowless-review-task-on-windows) to poll every minute without opening a console. Scheduling `node.exe` directly can interrupt typing even when the task is hidden.
+
 ## Harness support
 
 | Harness | Status | Billing | Notes |
