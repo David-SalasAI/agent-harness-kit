@@ -158,9 +158,11 @@ Each harness reads them from its own place: Claude Code from `~/.claude/skills`;
 
 ## T3 Code
 
+[Set up Codex → Claude and Claude → Codex](docs/T3-SETUP.md). The guide covers provider accounts, directional machine links, reciprocal reviewer defaults and two short dispatch tests.
+
 Use the routing pack in the provider profile that runs the thread. In T3 the parent uses [T3 Code's orchestration tools](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/subagents.md) for cross-provider work and fresh reviews. Eligible same-provider work can stay native. For example, a Codex thread with `roles.reviewer.harness=claude` checks the approved Claude provider and sends it the review directly. Outside T3 the configured cross-lab reviewer still uses its CLI.
 
-Refresh copied skills and regenerate existing cross-lab roles when upgrading. Check custom overrides of `agent-delegation`. The kit supplies instructions. Only a running T3 thread can establish tool access, provider availability and actual execution. A required restriction T3 cannot enforce keeps the review open. See [routing and verification](docs/DESIGN.md#t3-code-orchestration).
+Refresh copied skills and regenerate existing cross-lab roles when upgrading. Check custom overrides of `agent-delegation`. Only a running T3 thread can establish tool access, provider availability and actual execution. If isolation alone blocks an independent Claude review, keep it pending until the [separately authorized standalone procedure](docs/T3-SETUP.md#standalone-isolated-review) returns adequate evidence. The kit never launches it automatically. See [routing and verification](docs/DESIGN.md#t3-code-orchestration).
 
 ## Harness support
 

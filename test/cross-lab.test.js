@@ -148,6 +148,11 @@ test('the parent gets T3 dispatch guidance even without a configured reviewer or
     assert.match(parent, /hold the affected work and any dependent merge/);
     assert.match(parent, /Never .*retry via native agents, Workflow or a CLI/);
     assert.match(parent, /timeout.*still pending.*Do not duplicate/);
+    assert.match(parent, /original parent.*before dispatch.*only.*isolation/);
+    assert.match(parent, /missing provider.*pending child.*billing uncertainty.*never qualifies/);
+    assert.match(parent, /explicit authorization.*SSH host.*screened material/);
+    assert.match(parent, /outside T3.*keep the review pending/);
+    assert.match(parent, /packet digest.*base, revision.*effort/);
     assert.match(standalone, /only outside T3 Code/);
   }
 });
@@ -175,6 +180,7 @@ test('a generated reviewer distinguishes T3 direct dispatch from standalone comm
     assert.match(dispatch, /billing and required isolation/);
     assert.match(dispatch, /already assigned.*reviews directly/);
     assert.match(dispatch, /misrouted.*leave the review pending/);
+    assert.equal(dispatch.includes('separately authorized isolated review'), target === 'claude');
     assert.doesNotMatch(dispatch, /\x60\x60\x60sh|claude -p|codex exec/);
     const shell = extractShellBlock(outside);
     assert.ok(shell.startsWith(command));

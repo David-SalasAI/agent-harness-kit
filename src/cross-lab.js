@@ -122,6 +122,10 @@ export function renderCrossLabSection(route) {
     '',
     '**In T3 Code** (including a trusted parent assignment marked `Host: T3 Code` even without T3 tools): The parent follows the agent-delegation skill. Check `orchestrator_capabilities` and send a fresh `delegate_task` directly to the approved provider instance with the matching model and `target.options`. Verify billing and required isolation independently. The CLI flags below do not transfer. A child already assigned this review on the approved target reviews directly. If misrouted or unable to satisfy a requirement, report the gap to the parent and leave the review pending. Never launch a CLI, another reviewer or a substitute from the child.',
     '',
+    ...(route.targetId === 'claude' ? [
+      'The original parent may only prepare a handoff for the separately authorized isolated review in agent-delegation when isolation alone blocks dispatch. Respect host restrictions. The standalone command below is insufficient for that procedure.',
+      '',
+    ] : []),
     '### Standalone only (outside T3 Code)',
     '',
     `Run this review via the \`${route.targetTitle}\` CLI. Pass the brief, affected invariants and diff/range to the command below, then report its ranked findings and final verdict without modifying the checkout.`,

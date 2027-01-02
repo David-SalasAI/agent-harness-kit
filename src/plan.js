@@ -70,7 +70,7 @@ function agentUnits(ctx, adapter, table) {
       // T3 parents see the description before they choose whether to spawn a native role.
       const role = unit.crossLab ? {
         ...unit.role,
-        description: `In T3 Code do not spawn this wrapper. Follow agent-delegation and use a fresh delegate_task for ${unit.crossLab.targetTitle} (model ${unit.crossLab.model ?? 'harness default'}, effort ${unit.crossLab.effort ?? 'not set'}). ${unit.role.description}`,
+        description: `In T3 Code do not spawn this wrapper. Follow agent-delegation before dispatch. Use a fresh delegate_task for ${unit.crossLab.targetTitle} (model ${unit.crossLab.model ?? 'harness default'}, effort ${unit.crossLab.effort ?? 'not set'}). ${unit.role.description}`,
         body: `${unit.role.body}\n\n${renderCrossLabSection(unit.crossLab)}`,
       } : unit.role;
       const detail = unit.crossLab
