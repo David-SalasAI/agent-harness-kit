@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -8,12 +11,14 @@ import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../bin/register-review-task.ps1', import.meta.url));
 const windows = { skip: process.platform !== 'win32' };
+const psEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'psmodulepath'));
 const ps = (...args) => spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive',
-  '-ExecutionPolicy', 'RemoteSigned', '-File', ...args], { encoding: 'utf8', timeout: 30000 });
+  '-ExecutionPolicy', 'RemoteSigned', '-File', ...args], { env: psEnv, encoding: 'utf8', timeout: 30000 });
 
 function fixture(t) {
   const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'private review & test ')));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // Windows can release the terminated operator's working directory just after process exit.
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
   const bin = join(dir, 'bin');
   mkdirSync(bin);
   mkdirSync(join(dir, 'inbox'));
@@ -53,6 +58,43 @@ test('Windows review launcher is a GUI-subsystem executable that waits for one p
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'observed.json'))), [process.execPath, operator, '--once']);
   rmSync(operator);
   assert.equal(run().status, 126);
+});
+
+test('Windows setup rejects a launcher that fails its self-check', windows, t => {
+  const { dir, build } = fixture(t);
+  const setup = join(dir, 'register-review-task.ps1');
+  copyFileSync(script, setup);
+  writeFileSync(join(dir, 'review-windowless.cs'), 'class Broken { static int Main() { return 63; } }');
+  const compiled = build(process.execPath, setup);
+  assert.notEqual(compiled.status, 0);
+  assert.match(compiled.stderr, /self-check failed/);
+});
+
+test('terminating the launcher also ends the active operator', windows, async t => {
+  const { dir, build, launcher, operator } = fixture(t);
+  writeFileSync(operator, `import { renameSync, writeFileSync } from 'node:fs';
+    writeFileSync('writing.pid', String(process.pid));
+    renameSync('writing.pid', 'operator.pid');
+    setTimeout(() => {}, 30000);`);
+  const compiled = build();
+  assert.equal(compiled.status, 0, compiled.stdout + compiled.stderr);
+  const child = spawn(launcher, [], { stdio: 'ignore' });
+  const exited = once(child, 'exit');
+  const file = join(dir, 'operator.pid');
+  for (let i = 0; i < 200 && !existsSync(file); i++) await delay(25);
+  child.kill();
+  await exited;
+  const pid = Number(readFileSync(file));
+  assert.ok(pid > 0);
+  for (let i = 0; i < 100; i++) {
+    try { process.kill(pid, 0); } catch (error) {
+      assert.equal(error.code, 'ESRCH');
+      return;
+    }
+    await delay(25);
+  }
+  process.kill(pid);
+  assert.fail('operator outlived the terminated launcher');
 });
 
 test('console child has no window and setup preserves foreign files and the Node pin', windows, t => {
