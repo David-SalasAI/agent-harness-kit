@@ -34,6 +34,23 @@ function fixture() {
   return f;
 }
 
+function windowsFixture() {
+  const f = fixture();
+  const registryCalls = [];
+  return Object.assign(f, {
+    home: 'C:\\Users\\reviewer',
+    registryCalls,
+    windows: {
+      systemRoot: 'C:\\Windows', programFiles: 'C:\\Program Files', programFiles32: 'C:\\Program Files (x86)',
+      temp: 'C:\\Users\\reviewer\\AppData\\Local\\Temp\\isolated-review-example\\temp',
+      readRegistry(cli, argv, env) {
+        registryCalls.push({ cli, argv, env });
+        return true;
+      },
+    },
+  });
+}
+
 test('preflight cannot send stdin or return private account fields', () => {
   const f = fixture();
   const check = runReview(['--check'], raw, f);
@@ -41,6 +58,58 @@ test('preflight cannot send stdin or return private account fields', () => {
   assert.equal(f.calls.length, 2);
   assert.ok(f.calls.every(c => !c.input && !c.flags.includes('-p')));
   assert.ok(!JSON.stringify(check).includes('private'));
+});
+
+test('Windows status uses the local executable and a clean environment without sending the packet', () => {
+  const f = windowsFixture();
+  const check = runReview(['--check'], raw, f);
+  assert.deepEqual(check, { cli: '2.1.358', status: 'preflight-only',
+    authMethod: 'claude.ai', provider: 'firstParty', subscription: 'max' });
+  assert.equal(f.calls.length, 2);
+  assert.ok(f.calls.every(c => c.cli === 'C:\\Users\\reviewer\\.local\\bin\\claude.exe' && !c.input && !c.flags.includes('-p')));
+  assert.deepEqual(f.calls[0].env, {
+    USERPROFILE: f.home, HOME: f.home, SystemRoot: 'C:\\Windows', WINDIR: 'C:\\Windows', SystemDrive: 'C:',
+    ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)',
+    APPDATA: 'C:\\Users\\reviewer\\AppData\\Roaming', LOCALAPPDATA: 'C:\\Users\\reviewer\\AppData\\Local',
+    PATH: 'C:\\Windows\\System32', TEMP: f.windows.temp, TMP: f.windows.temp,
+    CLAUDE_CODE_DISABLE_ARTIFACT: '1', CLAUDE_CODE_SKIP_PROMPT_HISTORY: '1',
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
+  });
+  assert.equal(f.registryCalls.length, 2);
+  for (const { cli, argv } of f.registryCalls) {
+    assert.equal(cli, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+    assert.deepEqual(argv.slice(0, 4), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command']);
+    for (const key of ['LocalMachine', 'CurrentUser', 'Registry64', 'Registry32', 'SOFTWARE\\Policies\\ClaudeCode']) {
+      assert.ok(argv[4].includes(key), key);
+    }
+  }
+});
+
+test('Windows holds for policy or an unavailable registry probe before calling Claude', () => {
+  for (const path of ['C:\\Program Files\\ClaudeCode', 'C:\\Program Files (x86)\\ClaudeCode',
+    'C:\\Users\\reviewer\\.claude\\remote-settings.json', 'C:\\Users\\reviewer\\.claude\\managed-mcp.json']) {
+    const f = windowsFixture();
+    f.exists = checked => checked === path;
+    assert.throws(() => runReview(args, raw, f), /Managed settings/);
+    assert.equal(f.calls.length, 0);
+  }
+  const f = windowsFixture();
+  f.windows.readRegistry = () => false;
+  assert.throws(() => runReview(args, raw, f), /registry settings could not be ruled out/);
+  assert.equal(f.calls.length, 0);
+});
+
+test('Windows rechecks policy after authentication and preserves Linux review isolation flags', () => {
+  const blocked = windowsFixture();
+  blocked.exists = path => blocked.calls.length === 2 && path.endsWith('remote-settings.json');
+  assert.throws(() => runReview(args, raw, blocked), /Managed settings/);
+  assert.equal(blocked.calls.length, 2);
+  const windows = windowsFixture();
+  const linux = fixture();
+  assert.deepEqual(runReview(args, raw, windows), runReview(args, raw, linux));
+  assert.deepEqual(windows.calls.map(c => c.flags), linux.calls.map(c => c.flags));
+  assert.deepEqual(windows.calls[2].input, raw);
+  assert.equal(windows.registryCalls.length, 2);
 });
 
 test('one isolated review binds the exact bytes and reports only observed effort', () => {

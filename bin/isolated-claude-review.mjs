@@ -1,9 +1,9 @@
-// Explicit, standalone reviewer for a separately approved Linux account. Never invoked by apply.
+// Explicit, standalone reviewer for a separately approved account. Never invoked by apply.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstatSync, mkdtempSync, realpathSync, rmdirSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, rmdirSync } from 'node:fs';
 import { userInfo } from 'node:os';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const tested = '2.1.358';
@@ -16,6 +16,24 @@ const settings = JSON.stringify({
 });
 const isolation = ['--safe-mode', '--restricted', '--setting-sources', '', '--settings', settings,
   '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--no-chrome'];
+
+// Check whether the policy key is present without reading any values.
+const registryProbe = `$ErrorActionPreference = 'Stop'
+foreach ($hive in 'LocalMachine', 'CurrentUser') {
+  foreach ($view in 'Registry64', 'Registry32') {
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($hive, $view)
+    try {
+      $key = $base.OpenSubKey('SOFTWARE\\Policies\\ClaudeCode')
+      if ($null -ne $key) {
+        $key.Dispose()
+        exit 1
+      }
+    } finally {
+      $base.Dispose()
+    }
+  }
+}
+[Console]::Write('clear')`;
 
 class ReviewHold extends Error {}
 function requireCheck(condition, reason) {
@@ -64,8 +82,30 @@ function receipt(output, model, effort) {
     hooksDisableRequested: true, hookEvents: 0, findings: end.result };
 }
 
+function windowsRuntime(home, windows) {
+  const { systemRoot, programFiles, programFiles64, programFiles32, temp } = windows;
+  requireCheck([home, systemRoot, programFiles, temp, ...[programFiles64, programFiles32].filter(Boolean)]
+    .every(path => typeof path === 'string' && /^[a-z]:\\/i.test(path) && win32.normalize(path) === path),
+  'Expected standard Windows system and profile paths.');
+  const system32 = win32.join(systemRoot, 'System32');
+  const systemDrive = win32.parse(systemRoot).root;
+  const policyDirs = [...new Set([programFiles, programFiles64, programFiles32,
+    win32.join(systemDrive, 'Program Files'), win32.join(systemDrive, 'Program Files (x86)')].filter(Boolean))]
+    .map(path => win32.join(path, 'ClaudeCode'));
+  return {
+    cli: win32.join(home, '.local', 'bin', 'claude.exe'), policyDirs,
+    powershell: win32.join(system32, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+    env: { USERPROFILE: home, HOME: home, SystemRoot: systemRoot, WINDIR: systemRoot,
+      SystemDrive: systemDrive.slice(0, 2), ProgramFiles: programFiles,
+      ...(programFiles64 ? { ProgramW6432: programFiles64 } : {}),
+      ...(programFiles32 ? { 'ProgramFiles(x86)': programFiles32 } : {}),
+      APPDATA: win32.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: win32.join(home, 'AppData', 'Local'),
+      PATH: system32, TEMP: temp, TMP: temp },
+  };
+}
+
 // Test seam for synthetic processes. The executable accepts no binary, directory or settings override.
-export function runReview(args, raw, { home, exists, execute }) {
+export function runReview(args, raw, { home, exists, execute, windows }) {
   const [action, model, effort] = args;
   const check = action === '--check' && args.length === 1;
   requireCheck(check || (action === '--review' && args.length === 3
@@ -73,19 +113,32 @@ export function runReview(args, raw, { home, exists, execute }) {
     && ['low', 'medium', 'high', 'xhigh', 'max'].includes(effort)),
   'Use --check or --review FULL_MODEL EFFORT.');
   const packet = check ? null : screenedPacket(raw);
-  requireCheck(!exists('/etc/claude-code') && !policy.some(file => exists(join(home, '.claude', file))),
-    'Managed settings require separate verification.');
-  const env = { HOME: home, PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', CLAUDE_CODE_DISABLE_ARTIFACT: '1',
+  const runtime = windows ? windowsRuntime(home, windows) : {
+    cli: join(home, '.local/bin/claude'), policyDirs: ['/etc/claude-code'],
+    env: { HOME: home, PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' },
+  };
+  const env = { ...runtime.env, CLAUDE_CODE_DISABLE_ARTIFACT: '1',
     CLAUDE_CODE_SKIP_PROMPT_HISTORY: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     ENABLE_CLAUDEAI_MCP_SERVERS: 'false' };
-  const cli = join(home, '.local/bin/claude');
-  const call = (argv, input = '') => execute(cli, argv, { env, input });
+  const pathJoin = windows ? win32.join : join;
+  function checkPolicy() {
+    requireCheck(!runtime.policyDirs.some(exists) && !policy.some(file => exists(pathJoin(home, '.claude', file))),
+      'Managed settings require separate verification.');
+    if (windows) {
+      requireCheck(windows.readRegistry(runtime.powershell,
+        ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', registryProbe], runtime.env),
+      'Managed Windows registry settings could not be ruled out.');
+    }
+  }
+  checkPolicy();
+  const call = (argv, input = '') => execute(runtime.cli, argv, { env, input });
   requireCheck(call(['--version']).trim() === tested + ' (Claude Code)', 'Revalidate the installed CLI version.');
   const auth = parse(call([...isolation, 'auth', 'status', '--json']));
   requireCheck(auth.loggedIn === true && auth.authMethod === 'claude.ai' && auth.apiProvider === 'firstParty'
     && auth.subscriptionType === 'max' && (!auth.apiKeySource || auth.apiKeySource === 'none'),
   'Expected first-party Claude Max sign-in.');
   const status = { cli: tested, authMethod: auth.authMethod, provider: auth.apiProvider, subscription: auth.subscriptionType };
+  if (windows) checkPolicy();
   if (check) return { ...status, status: 'preflight-only' };
   const output = call(['-p', ...isolation, '--tools', '', '--disallowedTools', 'mcp__*', '--disable-slash-commands',
     '--include-hook-events', '--permission-prompts', 'none', '--no-session-persistence', '--max-turns', '1',
@@ -100,6 +153,16 @@ export function runReview(args, raw, { home, exists, execute }) {
 }
 
 let phase = 'preflight, no packet sent to Claude';
+
+function removeWindowsScratch(scratch, cwd, temp) {
+  rmdirSync(cwd);
+  // The CLI may create a cache under TEMP. Only remove the owned temp child.
+  requireCheck(realpathSync(scratch) === scratch && realpathSync(temp) === temp,
+    'Temporary directory requires inspection.');
+  rmSync(temp, { recursive: true });
+  rmdirSync(scratch);
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const chunks = [];
@@ -112,24 +175,49 @@ async function main() {
     }
   }
   const { homedir: home, uid } = userInfo();
-  requireCheck(process.platform === 'linux' && uid > 0 && home === process.env.HOME, 'Expected the approved Linux user.');
-  const cwd = mkdtempSync('/tmp/isolated-review-');
+  const onWindows = process.platform === 'win32';
+  if (onWindows) {
+    requireCheck(home.toLowerCase() === process.env.USERPROFILE?.toLowerCase(), 'Expected the approved Windows user.');
+  } else {
+    requireCheck(process.platform === 'linux' && uid > 0 && home === process.env.HOME, 'Expected the approved Linux user.');
+  }
+  const scratch = mkdtempSync(onWindows ? win32.join(realpathSync(win32.join(home, 'AppData', 'Local', 'Temp')),
+    'isolated-review-')
+    : '/tmp/isolated-review-');
+  const cwd = onWindows ? win32.join(scratch, 'work') : scratch;
+  const temp = onWindows ? win32.join(scratch, 'temp') : undefined;
   let result;
   try {
+    if (onWindows) {
+      mkdirSync(cwd);
+      mkdirSync(temp);
+    }
     result = runReview(args, Buffer.concat(chunks), {
       home, exists: file => Boolean(lstatSync(file, { throwIfNoEntry: false })),
+      windows: onWindows ? {
+        systemRoot: process.env.SystemRoot, programFiles: process.env.ProgramFiles,
+        programFiles64: process.env.ProgramW6432, programFiles32: process.env['ProgramFiles(x86)'], temp,
+        readRegistry(powershell, argv, env) {
+          const proc = spawnSync(powershell, argv, { env, cwd, timeout: 30_000, killSignal: 'SIGKILL',
+            windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 });
+          return !proc.error && proc.status === 0 && proc.stdout === 'clear' && !proc.stderr;
+        },
+      } : undefined,
       execute(cli, argv, opts) {
         const reviewing = argv[0] === '-p';
         phase = reviewing ? 'review, packet may have been sent to Claude' : argv[0] === '--version'
           ? 'version check, no packet sent to Claude' : 'authentication, no packet sent to Claude';
         const proc = spawnSync(cli, argv, { ...opts, cwd, timeout: reviewing ? 900_000 : 30_000, killSignal: 'SIGKILL',
-          encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+          windowsHide: true, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
         requireCheck(!proc.error && proc.status === 0, 'CLI failed. Check the outcome before any further action.');
         return proc.stdout;
       },
     });
   } finally {
-    try { rmdirSync(cwd); } catch {
+    try {
+      if (onWindows) removeWindowsScratch(scratch, cwd, temp);
+      else rmdirSync(cwd);
+    } catch {
       if (result) throw new ReviewHold('Temporary directory requires inspection.');
     }
   }
