@@ -2,7 +2,7 @@
 
 Share agent roles and skills across **[T3 Code](docs/T3-SETUP.md)**, Claude Code, OpenAI Codex, GitHub Copilot, Google Antigravity, Hermes Agent and Freehand.
 
-> **Using T3 Code?** Install the kit in the provider profiles that run your threads. [Set up Claude Code and Codex for two-way review](docs/T3-SETUP.md#choose-a-default-reviewer) on one machine or across linked environments.
+> **Using T3 Code?** Install the kit in the provider profiles that run your threads. [Set up Claude Code and Codex for two-way review](docs/T3-SETUP.md#choose-a-default-reviewer) on one machine or across linked environments. If native isolation is the only missing control, see the optional [local review inbox](docs/T3-SETUP.md#review-inbox).
 
 The kit includes six installation adapters, selectable packs, skill inheritance (`source.json`), global instruction pointers and a read-only `doctor` audit. See [the delivery guide](docs/DELIVERY-GUIDE.md), [optional workflow skills](docs/WORKFLOW-SKILLS.md) and [the design](docs/DESIGN.md).
 
@@ -167,7 +167,9 @@ Each harness reads them from its own place: Claude Code from `~/.claude/skills`;
 
 Use the routing pack in the provider profile that runs the thread. In T3 the parent uses [T3 Code's orchestration tools](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/subagents.md) for cross-provider work and fresh reviews. Eligible same-provider work can stay native. For example, with `roles.reviewer.harness=paired` a Claude-authored change goes directly to the approved Codex reviewer. Outside T3 the configured cross-lab reviewer still uses its CLI.
 
-Refresh copied skills and regenerate existing cross-lab roles when upgrading. Check custom overrides of `agent-delegation`. Only a running T3 thread can establish tool access, provider availability and actual execution. If isolation alone blocks an independent Claude review, keep it pending until the [separately authorized standalone procedure](docs/T3-SETUP.md#standalone-isolated-review) returns adequate evidence. The kit never launches it automatically. See [routing and verification](docs/DESIGN.md#t3-code-orchestration).
+Refresh copied skills and regenerate existing cross-lab roles when upgrading. Check custom overrides of `agent-delegation`. Only a running T3 thread can establish tool access, provider availability and actual execution. If isolation alone blocks an independent Claude review, keep it pending until the [separately authorized standalone procedure](docs/T3-SETUP.md#standalone-isolated-review) returns adequate evidence. Only an independently configured [review inbox operator](docs/T3-SETUP.md#review-inbox) can process standing approvals. Normal installation leaves it off. See [routing and verification](docs/DESIGN.md#t3-code-orchestration).
+
+On Windows, [register or upgrade the private review task](docs/T3-SETUP.md#windowless-review-task-on-windows) to poll every minute without opening a console. Scheduling `node.exe` directly can interrupt typing even when the task is hidden.
 
 ## Harness support
 

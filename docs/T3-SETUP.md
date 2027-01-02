@@ -59,6 +59,62 @@ Resolve `max` from the destination table. Check the effective value against any 
 
 For hands-on work, allow only enforced, audited test capabilities. For example, scope a validator to synthetic MCP fixtures for one allowed and one denied operation. Keep mandatory hooks active there. If the reviewer cannot safely run those tests, give it only approved observations under the restricted procedure. Never grant broad corporate access to complete a review.
 
+## Review inbox
+
+For an OpenAI-led change, use native T3 delegation when the verified Claude target can meet the required controls. If only isolation is missing **before dispatch**, the T3 parent can submit a screened file to an independently operated local inbox. This option needs explicit standing permission covering the machine, account, projects and material. The inbox has no network listener. The client cannot run a model, start the operator or merge a change.
+
+| Situation | Action |
+| --- | --- |
+| OpenAI author, restricted Claude review, isolation alone unavailable | Keep the draft, continue checks, submit once if authorized and check the receipt. |
+| Claude author, restricted Codex review | Require a verified isolated Codex route. This operator only runs Claude. |
+| Missing permission, provider, exact effort, billing proof or usable evidence | Hold the affected step. Retain the packet privately and state the missing prerequisite. |
+| A dispatch may already exist | Reconcile the existing task or local claim. Never start a second review for the same candidate. |
+
+### Submit and collect
+
+1. The original parent verifies author, scope, recipient and subscription. Confirm that no review was dispatched. Refresh the designated origin and compare the live PR base and head to the local commits. Use a named checkout containing the exact head. Honor stricter project policy. Keep unrelated drafts and edits out of the packet.
+2. Screen the [four-field packet](#standalone-isolated-review). Include only the authorized diff, criteria and validator evidence. Remove identifiers, private data, secrets, conversation history and external-owner content. The pattern checks can miss sensitive material. The submitter remains responsible for screening. Describe omissions and substitutions in the brief and compare the screened diff with the exact revisions.
+3. Use the approved installed client. Replace the capitalized fields. The project key is the exact configured repository name. Select `routine`, `behavior` or `critical` according to [review intent](../skills/adversarial-review/SKILL.md). Explicit settings outside the approved profile require a separate decision before dispatch.
+
+```sh
+node <installed>/bin/review-inbox.mjs submit PROJECT INTENT PACKET --screened --openai --native-isolation-only
+node <installed>/bin/review-inbox.mjs status KEY
+```
+
+Use the installed path in place of the placeholder. Append `--wait` to status to wait up to 90 seconds for the same key. If still pending, check the same key later and continue permitted work. The submit result includes a key and the SHA-256 digest of the normalized UTF-8 JSON in field order `base`, `revision`, `brief`, `diff`. Retain both. A queued request awaits the operator. Use `cancel KEY` before claim to withdraw. Check the returned state because an existing claim cannot be cancelled. Cancellation is terminal for that candidate. For a pre-dispatch hold or incomplete file, stop and have the operator reconcile the local record before arranging a separate authorized review. Requests expire after 24 hours. Pending means the operator has claimed the request and its outcome can be uncertain. Held means stop and reconcile. Returned means a validated receipt exists, including potentially blocking findings. Recheck the key, digest, revisions, live PR, model, effort, capabilities and findings before relying on it. Unknown reported effort remains unknown. A receipt grants no merge, publication, installation or deployment authority.
+
+### Configure the separate operator
+
+The owner sets this up **outside T3**. Neither normal kit installation nor a project checkout enables processing. Only configure it under a trusted single-user account whose local processes may submit screened material. The local account is the trust boundary. Processes running as that account can write files or attest screening. For untrusted workloads or stricter project controls use a separate authorized reviewer and leave the inbox off.
+
+1. Complete [host preparation](#prepare-the-review-host). Confirm that the local subscription and extra usage settings meet the owner's spending policy. The helper requires first-party Max, rejects API key routing and does not switch providers. It cannot certify billing limits or a zero bill.
+2. Under the approved home create a private `.local/share/agent-harness-kit/review` outside all repositories. Restrict access to the operator account and OS administrators. Preserve the checked paths for `bin/review-inbox.mjs`, `bin/review-operator.mjs`, `bin/isolated-claude-review.mjs`, `src/review-contract.js`, `src/review-inbox.js` and the module-type package file. Create an empty private `inbox` directory. Protect requests and results as sensitive files.
+3. Create a private `policy.json`. Set `enabled` to false until authorized. Set `host` and `home` to the actual Node hostname and user home, and `git` to the canonical absolute Git executable. Pin `account` to the lowercase SHA-256 of UTF-8 `JSON.stringify([email, orgId])` from the approved isolated sign-in status, without logging the account fields. Under `projects` map exact project keys to `{root, origin, binding}` with the canonical primary checkout, approved origin URL and lowercase SHA-256 of its `.workflow/binding.json`. Under `profiles` map the three intents to approved `{model, effort}` pairs using full Claude model identifiers and respectively `medium`, `high`, `xhigh`. The operator checks local origin/main ancestry and a named worktree. The parent verifies current remote state independently.
+4. Before enabling a project, reconcile earlier manual reviews and outstanding submissions. Do not queue existing reviews again. Enable only for approved work. On Windows use the [windowless task](#windowless-review-task-on-windows). On Linux have the OS run `node <installed>/bin/review-operator.mjs --once` periodically as the signed-in approved user, outside T3, without overlapping runs. The operator checks the pinned account before claiming one request per run, and again before inference. A failed sign-in leaves requests queued. Avoid automation that copies repository content into this directory. The parent submits each eligible file explicitly.
+5. To pause, disable the schedule and set `enabled` to false. Preserve the inbox and receipts, including incomplete requests. A stopped worker may already have transmitted data. No automated reset, retry or replay is safe for an ambiguous claim. Reconcile with the owner before any further operation. Keep the same ledger across upgrades. A held result can include unverified findings in the private result file. Never accept them as a verified verdict. Claims survive normal process interruption. After storage loss or power failure reconcile dispatch history before restarting.
+
+The [offline operator checks](../test/review-operator.test.mjs) exercise a local fixture repository and synthetic provider. The [inbox tests](../test/review-inbox.test.mjs) cover conflicting submissions, stale evidence and interrupted execution. These checks do not demonstrate a live T3 child or enable a new provider.
+
+### Windowless review task on Windows
+
+After preparing the private operator above, sign in as the approved user and open **Windows PowerShell 5.1** without elevation. From a trusted kit distribution, use the approved absolute path to Node.js 22+ in this command. This step requires the Windows ScheduledTasks module and the .NET Framework C# compiler. Follow local execution and application policies.
+
+```powershell
+& .\bin\register-review-task.ps1 -NodePath 'C:\Program Files\nodejs\node.exe' -Register
+```
+
+If execution is blocked, check `Get-ExecutionPolicy -List`. Where permitted, run the trusted local script in a new `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned` session. Follow [managed execution policies](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_execution_policies?view=powershell-5.1) and application controls. Use an approved signed distribution if required.
+
+The script builds and self-checks `bin\review-windowless.exe` inside the private installation. It creates **Agent Harness Kit - Isolated Review Inbox** for the signed-in user at limited privilege, repeating every minute with a 25-minute limit and no overlapping runs. For a matching enabled task that invokes Node directly, it replaces only the action. Wait for the task to be **Ready** before setup. Repeat the command with the same launcher source and exact spelling and case of the approved Node path. It leaves policy, permissions, requests and receipts in place.
+
+Keep one schedule. Setup checks the executable and arguments of every other visible task for `review-operator.mjs` or `review-windowless.exe`, ignoring case and checking both before and after environment variable expansion. This conservative check catches relative paths and shortened directory names. Even disabled tasks and references to another installation can block setup. Inventory other accounts and opaque wrappers manually. A wrapper that hides both filenames can escape this check.
+
+If setup refuses a duplicate or an unexpected legacy task, confirm ownership and export its definition to private storage. Keep a paused task paused. If active, disable further starts with the owner's approval and let the current run finish. Reconcile pending requests and receipts before making changes. With authorization, retire the duplicate or mismatched legacy task before registering a fresh task. Leave unrelated tasks alone. If a change could not be verified, inspect the task before retrying. It may already be active.
+
+Inspect the task with `Get-ScheduledTask -TaskPath '\' -TaskName 'Agent Harness Kit - Isolated Review Inbox'` and pipe it to `Get-ScheduledTaskInfo` for the last result. Check that run times advance while signed in and the desktop keeps focus. Verify reviews by their original inbox keys. An empty queue or a recorded held packet can both return `0`. Result `1` indicates operator failure. The launcher returns `64` for unexpected arguments, `125` for job setup or launch failure and `126` for a missing operator. Other child exit codes pass through.
+
+For changed launcher source or a new Node path, first pause the schedule and wait for any active run to finish. Rename the old launcher to a private backup. Build the replacement with the approved `-NodePath` and `-BuildOnly -ReviewDirectory <absolute-local-review-directory>` in place of `-Register`. This mode only builds the file. Check the resulting binary and permissions before resuming the existing launcher task. Restore the preserved file if the build fails. Keep the original inbox throughout.
+
 ## Standalone isolated review
 
 **Use only for an authorized independent Claude review.** In T3 Code 0.1.18, a parent cannot fall back to a CLI. When isolation is the sole obstacle before dispatch, the parent can prepare a screened handoff. Use a separately authorized operator outside that thread to run the following procedure. Never start a second review for pending, failed or ambiguous work. This route creates no T3 child. For a Codex destination, use ordinary T3 delegation when it meets the requirements. The Codex read-only sandbox alone does not establish disabled tools, MCP and hooks. Hold a stricter reverse review unless a suitable route is verified.
