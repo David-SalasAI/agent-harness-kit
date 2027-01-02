@@ -63,6 +63,7 @@ function extractShellBlock(text) {
 
 test('validateSettings allows roles.reviewer.harness and rejects non-reviewer roles (even null) or unknown harnesses', () => {
   assert.doesNotThrow(() => validateSettings({ roles: { reviewer: { harness: 'claude' } } }, IDS, 'test'));
+  assert.doesNotThrow(() => validateSettings({ roles: { reviewer: { harness: 'paired' } } }, IDS, 'test'));
   assert.doesNotThrow(() => validateSettings({ roles: { reviewer: { harness: null } } }, IDS, 'test'));
   assert.throws(
     () => validateSettings({ roles: { implementer: { harness: 'claude' } } }, IDS, 'test'),
@@ -309,6 +310,117 @@ test('hermes cross-lab route respects custom reviewer tier and distinguishes Ope
   assert.match(customRoute.command, /--model gpt-6\.3-astra --provider openai-codex/);
 });
 
+test('paired review renders both directions even when a different lab authored work under this host', (t) => {
+  const { home } = makeScratch(t);
+  const applied = runCli([
+    'apply', '--home', home, '--skills', 'copy', '--json',
+    '--set', 'roles.reviewer.harness=paired',
+    '--set', 'harnesses.claude.models.mid=custom-claude-mid',
+    '--set', 'harnesses.claude.models.top=custom-claude-top',
+    '--set', 'harnesses.claude.efforts.max=xhigh',
+    '--set', 'harnesses.codex.models.mid=custom-codex-mid',
+    '--set', 'harnesses.codex.models.top=custom-codex-top',
+  ], { home });
+  assert.equal(applied.code, 0, applied.err);
+  for (const [file, author, target, same, max, command] of [
+    ['.claude/agents/reviewer.md', 'anthropic', 'codex', 'claude', 'ultra', 'codex exec'],
+    ['.codex/agents/reviewer.toml', 'openai', 'claude', 'codex', 'xhigh', 'claude -p'],
+  ]) {
+    const role = fs.readFileSync(path.join(home, file), 'utf8');
+    const [native, standalone] = role.split('### Standalone only (outside T3 Code)');
+    assert.ok(native.includes('adversarial-review'));
+    assert.ok(native.includes(`Author lab ${author} → reviewer ${target}`));
+    assert.ok(native.includes(`→ reviewer ${same}`));
+    assert.doesNotMatch(native, /Author lab anthropic → reviewer claude|Author lab openai → reviewer codex/);
+    assert.match(native, /Confirm the actual author lab from execution evidence/);
+    assert.match(native, /Hold if the author is unknown/);
+    assert.match(native, /Access restriction is independent of profile/);
+    assert.match(native, /restricted access.*screened evidence.*tools, MCP, hooks and repository access are disabled/);
+    assert.match(native, /orchestrator_capabilities.*delegate_task.*target\.options/);
+    assert.match(native, /A child already assigned.*Never spawn another reviewer, launch a CLI/);
+    assert.doesNotMatch(native, /claude -p|codex exec/);
+    assert.ok(native.includes(`routine: model custom-${target}-mid, effort medium`));
+    assert.ok(native.includes(`behavior: model custom-${target}-top, effort high`));
+    assert.ok(native.includes(`critical: model custom-${target}-top, effort ${max}`));
+    assert.match(standalone, /Only the original parent may use these commands/);
+    assert.ok(extractShellBlock(standalone.split(`Author lab ${author} → reviewer ${target}`)[1]).startsWith(command));
+  }
+  for (const file of ['.copilot/agents/reviewer.agent.md', '.hermes/routing.agent-harness-kit.yaml']) {
+    const content = fs.readFileSync(path.join(home, file), 'utf8');
+    assert.match(content, /Author lab openai → reviewer claude/);
+    assert.match(content, /Author lab anthropic → reviewer codex/);
+    assert.match(content, /Hold if the author is unknown/);
+  }
+});
+
+test('paired plan and doctor audit both targets, billing, and pending profiles without leaking keys', (t) => {
+  const { root, home } = makeScratch(t);
+  const bin = path.join(root, 'bin');
+  const codex = writeFakeBin(bin, 'codex');
+  const env = { PATH: bin, PATHEXT: '.exe', ANTHROPIC_API_KEY: 'test-secret-anthropic' };
+  const config = [
+    '--set', 'roles.reviewer.harness=paired',
+    '--set', 'harnesses.claude.efforts.max=null',
+  ];
+  for (const command of ['plan', 'doctor']) {
+    const result = runCli([command, '--home', home, ...config, '--json'], { home, env });
+    assert.equal(result.code, 0, result.err);
+    const { mode, routes } = result.json.crossLabReviewer;
+    assert.equal(mode, 'paired');
+    assert.deepEqual(routes.map(({ targetId }) => targetId), ['codex', 'claude']);
+    assert.equal(routes[0].binaryPath, codex);
+    assert.equal(routes[0].profiles.critical.effort, 'ultra');
+    assert.equal(routes[1].binaryPath, null);
+    assert.equal(routes[1].profiles.critical.command, null);
+    assert.equal(routes[1].profiles.routine.billingMode, 'subscription-or-api');
+    assert.deepEqual(routes[1].meteredEnvVarsPresent, ['ANTHROPIC_API_KEY']);
+    assert.ok(result.json.warnings.some((warning) => /"claude".*"critical".*Hold/.test(warning)));
+    assert.ok(result.json.warnings.some((warning) => /"claude".*not found on PATH/.test(warning)));
+    assert.doesNotMatch(result.out, /test-secret-anthropic/);
+
+    const readable = runCli([command, '--home', home, ...config], { home, env });
+    assert.equal(readable.code, 0, readable.err);
+    assert.match(readable.out, /author lab anthropic → codex/);
+    assert.match(readable.out, /author lab openai → claude/);
+    assert.match(readable.out, /billing subscription-or-api/);
+    assert.match(readable.out, /critical: hold/);
+
+    const selected = runCli([command, '--home', home, '--harness', 'claude', ...config, '--json'], { home, env });
+    assert.equal(selected.code, 0, selected.err);
+    assert.deepEqual(selected.json.crossLabReviewer.routes.map(({ targetId }) => targetId), ['codex', 'claude']);
+  }
+});
+
+test('paired respects explicit tier and effort, while null retains native reviewer routing', (t) => {
+  const settings = mergeSettings(DEFAULTS, { roles: { reviewer: { harness: 'paired', tier: 'light', effort: 'low' } } });
+  const { routes } = resolveCrossLabReviewer({ settings, allAdapters: adapters });
+  for (const { profiles } of routes) {
+    for (const profile of Object.values(profiles)) {
+      assert.equal(profile.tier, 'light');
+      assert.equal(profile.effort, 'low');
+    }
+  }
+
+  const { home } = makeScratch(t);
+  const native = runCli([
+    'apply', '--home', home, '--harness', 'codex', '--json', '--set', 'roles.reviewer.harness=null',
+  ], { home });
+  assert.equal(native.code, 0, native.err);
+  assert.equal(native.json.crossLabReviewer, undefined);
+  assert.match(native.json.reviewNotice, /Unpaired review.*different lab/);
+  const reviewer = fs.readFileSync(path.join(home, '.codex', 'agents', 'reviewer.toml'), 'utf8');
+  assert.doesNotMatch(reviewer, /Paired adversarial review|Cross-lab review route|Independent cross-lab reviewer/);
+  const audit = auditCrossLabReviewer({ settings, allAdapters: adapters });
+  assert.ok(audit.routes.every(pair => pair.warnings.some(w => /critical profile is pinned/.test(w))));
+});
+
+test('paired reports a default maximum that resolves to the same effort as behavior', () => {
+  const settings = mergeSettings(DEFAULTS, { roles: { reviewer: { harness: 'paired' } } });
+  const audit = auditCrossLabReviewer({ settings, allAdapters: adapters });
+  assert.ok(audit.warnings.some(w => /"claude".*shares behavior effort/.test(w)));
+  assert.ok(!audit.warnings.some(w => /"codex".*shares behavior effort/.test(w)));
+});
+
 test('doctor is silent when unset and warns on missing CLI, metered env vars without leaking values, weak/no/unverified sandbox, and Windows shim shadowing', (t) => {
   const { root, home } = makeScratch(t);
 
@@ -316,6 +428,7 @@ test('doctor is silent when unset and warns on missing CLI, metered env vars wit
   const cleanDoc = runCli(['doctor', '--home', home, '--json'], { home, env: { ANTHROPIC_API_KEY: 'sk-ant-do-not-leak' } });
   assert.equal(cleanDoc.code, 0, cleanDoc.err);
   assert.equal(cleanDoc.json.crossLabReviewer, null);
+  assert.match(cleanDoc.json.reviewNotice, /Unpaired review.*different lab/);
   assert.doesNotMatch(JSON.stringify(cleanDoc.json), /sk-ant-do-not-leak/);
 
   // Configured via config.json with secret env var set and missing CLI on PATH.

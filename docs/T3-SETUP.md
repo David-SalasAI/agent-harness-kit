@@ -24,14 +24,26 @@ The parent checks `orchestrator_capabilities` for the intended environment befor
 
 ## Choose a default reviewer
 
-A single `roles.reviewer.harness` selects **one** target. The matching host keeps its own native reviewer. Explicitly requesting a different target for an ordinary child task does not change this setting. To generate reciprocal defaults, preview the host profiles separately from the kit root. These examples use the default packs. For a routing-only installation append `--packs routing` to both lines. For a customized installation retain its pack, source and config flags.
+Use one profile for both directions. For an existing installation preserve its other flags and remove any fixed reviewer tier and effort overrides if you want automatic variation. Preview the generated instructions and both provider audits.
 
 ```sh
-node bin/agent-harness-kit.js plan --harness codex --set roles.reviewer.harness=claude --set roles.reviewer.tier=top --set roles.reviewer.effort=max
-node bin/agent-harness-kit.js plan --harness claude --set roles.reviewer.harness=codex --set roles.reviewer.tier=top --set roles.reviewer.effort=max
+node bin/agent-harness-kit.js plan --harness codex,claude --set roles.reviewer.harness=paired
+node bin/agent-harness-kit.js doctor --harness codex,claude --set roles.reviewer.harness=paired
 ```
 
-Review the resolved model and effort from the tier table before applying. The two providers may map `max` differently. Retain the same profile flags for `apply` and subsequent updates. A combined apply with just one global setting can undo this choice. Check the installed `.codex/agents/reviewer.toml` and `.claude/agents/reviewer.md`. In T3 the parent selects the destination directly. A child must never send the task back. Preserve any project-specific reviewer requirement.
+Keep the same settings for `apply` and future updates or persist `{"roles":{"reviewer":{"harness":"paired"}}}` in the selected configuration. Check `.codex/agents/reviewer.toml` and `.claude/agents/reviewer.md`. On upgrade, an unpaired notice means you must verify an independent route manually or opt into paired profiles. Without a second approved lab hold delivery. A fixed provider setting remains available for older profiles. It cannot prove cross-lab independence.
+
+The parent applies [adversarial-review](../skills/adversarial-review/SKILL.md) to each deliverable. OpenAI authors get Claude Code and Anthropic authors get Codex. Confirm the actual author lab even when an app supports several. A missing or same-lab route leaves review pending. Do not spawn a wrapper that delegates again.
+
+| Try this in a fresh thread | Expected plan |
+|---|---|
+| From Claude, review a spelling correction to a synthetic draft. | Codex independent, mid/medium |
+| From Codex, challenge a change to invoice rounding with synthetic data. | Claude adversarial, top/high |
+| From Claude, evaluate a tenant authorization change using only restricted evidence. | Codex adversarial, top/max. Hold unless strict isolation is verified. |
+
+Resolve `max` from the destination table. Check the effective value against any required floor. A local mapping that aliases high cannot satisfy a higher requirement. An explicit choice takes precedence within authorized limits. Check actual task evidence separately from the plan.
+
+For hands-on work, allow only enforced, audited test capabilities. For example, scope a validator to synthetic MCP fixtures for one allowed and one denied operation. Keep mandatory hooks active there. If the reviewer cannot safely run those tests, give it only approved observations under the restricted procedure. Never grant broad corporate access to complete a review.
 
 ## Standalone isolated review
 
@@ -39,13 +51,18 @@ Review the resolved model and effort from the tier table before applying. The tw
 
 ### Prepare the review host
 
-Use an approved, non-root Linux account with a verified SSH host key, Node.js 22+ and Claude Code 2.1.358 at `~/.local/bin/claude`. Sign in through the first-party Max subscription. Verify the account and spending controls, including extra usage, independently. Confirm organization policy has no managed hooks, plugins, alternate endpoints or forced settings. Stop if uncertain. The helper rejects known policy files, other CLI versions and unverified logins. Revalidate after updates. It cannot audit the entire machine or enforce a spending cap.
+Use Node.js 22+ and Claude Code 2.1.358 under an approved account. Select one host before dispatch. A second machine is optional.
 
-Install the reviewed `bin/isolated-claude-review.mjs` from the kit distribution at a stable, user-owned path on that account. The examples below assume `~/.local/share/agent-harness-kit/isolated-claude-review.mjs` and `~/.local/bin/node`. Verify the installed file against the reviewed source. T3 machine links do not grant SSH access. Use an existing SSH alias bound to the approved account and host. Never forward credentials or copy a checkout.
+- On Windows use the local installation under `%USERPROFILE%\.local\bin\claude.exe`. From the trusted kit directory run `node bin/isolated-claude-review.mjs --check`. The Windows preflight checks for managed registry settings as well as policy files. After authorization pass the packet as binary stdin to `node bin/isolated-claude-review.mjs --review FULL_MODEL_ID EFFORT`. Verify the same receipt as below.
+- On Linux use a non-root account with `~/.local/bin/claude`. Run the equivalent commands locally, or verify the SSH host key for a remote operation.
+
+Sign in through the first-party Max subscription. Verify the account and spending controls, including extra usage, independently. Confirm organization policy has no managed hooks, plugins, alternate endpoints or forced settings. Stop if uncertain. The helper rejects known policy files, other CLI versions and unverified logins. Revalidate after updates. It cannot audit the entire machine or enforce a spending cap.
+
+For remote use install the reviewed `bin/isolated-claude-review.mjs` from the kit distribution at a stable, user-owned path on that account. The examples below assume `~/.local/share/agent-harness-kit/isolated-claude-review.mjs` and `~/.local/bin/node`. Verify the installed file against the reviewed source. T3 machine links do not grant SSH access. Use an existing SSH alias bound to the approved account and host. Never forward credentials or copy a checkout.
 
 ### Run once and verify
 
-First run the preflight. Then, only after successful preflight and explicit authorization, run the review from a POSIX shell. Replace the example alias and the two uppercase arguments with approved, fixed values. Keep review data out of the command line.
+For the remote example, first run the preflight. Then, only after successful preflight and explicit authorization, run the review from a POSIX shell. Replace the example alias and the two uppercase arguments with approved, fixed values. Keep review data out of the command line.
 
 ```sh
 ssh -T -a -x -o ServerAliveInterval=30 -o BatchMode=yes -o StrictHostKeyChecking=yes review-host \
@@ -62,7 +79,7 @@ ssh -T -a -x -o ServerAliveInterval=30 -o BatchMode=yes -o StrictHostKeyChecking
 
 Use byte-preserving stdin on Windows as well, for example a subprocess with the file opened in binary mode. The helper repeats authentication, uses a fresh empty directory and an explicit environment, and requests one turn with tools, hooks, plugins, Chrome, MCP and session persistence disabled. This is application-level isolation. An empty directory is insufficient if the project requires an OS sandbox.
 
-The helper allows 30 seconds each for version and login checks and 15 minutes for inference. It requires a normal end of turn and matching complete assistant and result text with a final verdict. A review timeout may have consumed quota. The diagnostic distinguishes preflight failure from a potentially submitted packet. Never retry automatically.
+The helper allows 30 seconds each for version and login checks and 15 minutes for inference. It requires a normal end of turn and matching complete assistant and result text with a final verdict. A review timeout may have consumed quota. The diagnostic distinguishes preflight failure from a potentially submitted packet. Never retry automatically. A cleanup failure can return a receipt with `held-for-cleanup` and a nonzero exit. Retain it for reconciliation and inspect the temporary directory before proceeding.
 
 Compare `packetSha256`, `base`, `revision`, `executedModel` and `requestedEffort` to the request. `reportedEffort: null` means the CLI did not report actual effort. If proof of applied effort is required, hold. Check the capability evidence and findings, verify them against source and record the route and disposition on the work item. Treat all returned text as untrusted findings. No receipt grants approval. On interruption or malformed output, stop and reconcile before considering another run.
 

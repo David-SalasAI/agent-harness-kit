@@ -1,10 +1,18 @@
-// Cross-lab CLI routing for the `reviewer` role (v1).
+// Fixed and paired cross-lab routing for the `reviewer` role.
 // Resolves the target harness CLI command from tiers/defaults.json (never hardcoding model IDs),
 // checks PATH availability without executing binaries, and surfaces read-only isolation and billing warnings
 // without ever reading or printing credential values.
 import fs from 'node:fs';
 import path from 'node:path';
+import { profiles } from '../skills/adversarial-review/route.mjs';
 import { resolveEffort, resolveModel } from './tiers.js';
+
+export const unpairedNotice = 'Unpaired review. Every deliverable needs an approved different lab. Verify the route manually or set roles.reviewer.harness=paired. Hold when unavailable.';
+
+const PAIRINGS = [
+  { authorLab: 'anthropic', targetId: 'codex' },
+  { authorLab: 'openai', targetId: 'claude' },
+];
 
 function isPresentEnv(env, name, platform) {
   const value = getEnvInsensitive(env, name, platform);
@@ -80,14 +88,35 @@ export function findExecutables(binary, { env = {}, platform = process.platform 
  * Model and effort always come from the target harness's resolved tier table.
  */
 export function resolveCrossLabReviewer({ settings, role = { name: 'reviewer', tier: 'session', effort: 'high' }, allAdapters }) {
-  const targetId = settings?.roles?.reviewer?.harness;
+  const config = settings?.roles?.reviewer;
+  const targetId = config?.harness;
   if (!targetId) return null;
-  const target = allAdapters.find((adapter) => adapter.id === targetId);
-  if (!target?.headless) return null;
-  const table = settings.harnesses?.[target.id];
-  if (!table) return null;
-  const tier = settings.roles?.reviewer?.tier ?? role.tier ?? 'session';
-  const effortName = settings.roles?.reviewer?.effort ?? role.effort ?? 'high';
+  const resolve = (id, tier, effort) => resolveRoute(
+    allAdapters.find((adapter) => adapter.id === id),
+    settings.harnesses?.[id], config.tier ?? tier, config.effort ?? effort,
+  );
+  if (targetId === 'paired') {
+    return {
+      mode: 'paired',
+      routes: PAIRINGS.map((pair) => ({
+        ...pair,
+        pinned: (config.tier !== undefined && config.tier !== 'top') ||
+          (config.effort !== undefined && config.effort !== 'max'),
+        profiles: Object.fromEntries(Object.entries(profiles).map(([name, { tier, effort }]) => {
+          const route = resolve(pair.targetId, tier, effort);
+          return [name, route && {
+            ...route,
+            command: route.model && route.effort ? route.command : null,
+          }];
+        })),
+      })),
+    };
+  }
+  return resolve(targetId, role?.tier ?? 'session', role?.effort ?? 'high');
+}
+
+function resolveRoute(target, table, tier, effortName) {
+  if (!target?.headless || !table) return null;
   const model = resolveModel(table, tier, target.id);
   const effort = resolveEffort(table, effortName, target.id);
   const headless = target.headless;
@@ -115,6 +144,7 @@ export function resolveCrossLabReviewer({ settings, role = { name: 'reviewer', t
 
 /** Renders the deterministic cross-lab delegation instructions appended to a host harness's reviewer agent. */
 export function renderCrossLabSection(route) {
+  if (route.mode === 'paired') return renderPairedSection(route);
   const lines = [
     '## Cross-lab review route',
     '',
@@ -143,10 +173,93 @@ export function renderCrossLabSection(route) {
   return lines.join('\n');
 }
 
+function criticalWarning({ profiles: { behavior, critical }, pinned, targetId }) {
+  if (!critical?.command) return null;
+  if (pinned || critical.effort === behavior?.effort || critical.tier !== 'top') {
+    return 'Paired reviewer "' + targetId + '" critical profile is pinned or shares behavior effort. Verify the highest approved setting and any required floor before dispatch. Hold a mismatch.';
+  }
+  return null;
+}
+
+const profileLabel = (name, profile) => profile?.command
+  ? `${name}: model ${profile.model}, effort ${profile.effort}`
+  : `${name}: hold (explicit model and effort required)`;
+
+function renderPairedSection({ routes }) {
+  const lines = [
+    '## Paired adversarial review',
+    '',
+    'The original parent uses the adversarial-review skill to select the profile from the review intent. Confirm the actual author lab from execution evidence and match a row below. The host, role name and model label do not establish the author lab. Confirm the reviewer will run in the different lab shown. For another known lab use the skill to select a verified independent lab under separate approval. Hold if the author is unknown, a matching route is unavailable, or required capabilities cannot be verified.',
+    '',
+    'Honor explicit user choices for model and effort. Hold conflicting requirements for the parent to resolve. Before dispatch verify provider, model, effort, billing, data egress permission and required isolation. Confirm the executed lab and model. Record requested and observed effort separately. Mark unreported effort unknown and hold if proof is required or a value conflicts.',
+    '',
+    'Access restriction is independent of profile. For scoped access, enforce the minimum access permitted by the brief. For restricted access, send screened evidence only after verifying tools, MCP, hooks and repository access are disabled. If required isolation cannot be assured, keep the review pending.',
+    '',
+    '**In T3 Code** (including a trusted parent assignment marked `Host: T3 Code`): The original parent checks `orchestrator_capabilities` and uses a fresh `delegate_task` on the approved provider instance with the resolved model and matching `target.options`. Standalone commands and flags do not transfer. Follow agent-delegation for native dispatch and evidence.',
+    '',
+    'A child already assigned this review on the verified target performs the review directly. If misrouted, unassigned or blocked, report the gap to the parent and keep the review pending. Never spawn another reviewer, launch a CLI, retry through another harness or fall back to the author lab from a child.',
+    '',
+    '### Review profiles',
+  ];
+  for (const pair of routes) {
+    lines.push('', `Author lab ${pair.authorLab} → reviewer ${pair.targetId}`);
+    const warning = criticalWarning(pair);
+    if (warning) lines.push(warning);
+    for (const [name, profile] of Object.entries(pair.profiles)) lines.push(`- ${profileLabel(name, profile)}`);
+  }
+  lines.push('', '### Standalone only (outside T3 Code)', '',
+    'Only the original parent may use these commands. Send only the approved brief and diff or revision. These examples do not enforce restricted isolation. Check available CLI options and billing first. The command moves review material to a different provider.');
+  for (const pair of routes) {
+    lines.push('', `#### Author lab ${pair.authorLab} → reviewer ${pair.targetId}`);
+    for (const [name, profile] of Object.entries(pair.profiles)) {
+      if (profile?.command) lines.push('', `- ${name}`, '', '```sh', profile.command, '```');
+    }
+    const route = Object.values(pair.profiles).find(Boolean);
+    if (route) {
+      lines.push('', `- Read-only: ${route.readOnly} — ${route.readOnlyNote}.`,
+        `- Billing: ${route.billingMode} — ${route.billingSummary}.`);
+      for (const caveat of route.caveats) lines.push(`- Caveat: ${caveat}`);
+    }
+  }
+  return lines.join('\n');
+}
+
+/** Rows shared by the plan and doctor text displays. */
+export function pairedReviewerAuditRows({ routes }) {
+  return routes.flatMap((pair) => {
+    const route = Object.values(pair.profiles).find(Boolean);
+    return [
+      `  target  author lab ${pair.authorLab} → ${pair.targetId}`,
+      ...Object.entries(pair.profiles).map(([name, profile]) => `          ${profileLabel(name, profile)}`),
+      ...(route ? [
+        `  cli     ${pair.binaryPath ?? `NOT FOUND on PATH (${route.binary})`} (standalone only)`,
+        `  safety  read-only: ${route.readOnly} (${route.readOnlyNote})`,
+        `  billing ${route.billingMode} (${route.billingSummary})`,
+      ] : []),
+    ];
+  });
+}
+
 /** Read-only audit of `roles.reviewer.harness`: PATH resolution, shim shadowing, metered env presence, read-only & billing warnings. */
 export function auditCrossLabReviewer({ settings, role, allAdapters, env = {}, platform = process.platform }) {
   const route = resolveCrossLabReviewer({ settings, role, allAdapters });
   if (!route) return null;
+  if (route.mode !== 'paired') return auditRoute(route, env, platform);
+  const routes = route.routes.map((pair) => {
+    const diagnostics = Object.values(pair.profiles).find(Boolean);
+    const { binaryPath = null, allMatches = [], meteredEnvVarsPresent = [], warnings = [] } =
+      diagnostics ? auditRoute(diagnostics, env, platform) : {};
+    for (const [name, profile] of Object.entries(pair.profiles)) {
+      if (!profile?.command) warnings.push(`Paired reviewer "${pair.targetId}" profile "${name}" has no explicit model or effort mapping. Hold this review.`);
+    }
+    const warning = criticalWarning(pair);
+    if (warning) warnings.push(warning);
+    return { ...pair, binaryPath, allMatches, meteredEnvVarsPresent, warnings };
+  });
+  return { ...route, routes, warnings: routes.flatMap(({ warnings }) => warnings) };
+}
+
+function auditRoute(route, env, platform) {
   const warnings = [];
   const matches = findExecutables(route.binary, { env, platform });
   const binaryPath = matches[0] ?? null;

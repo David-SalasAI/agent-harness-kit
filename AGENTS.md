@@ -43,5 +43,5 @@ Node.js 22 or later (CI tests 22, 24 and 26 on Linux, macOS and Windows), ES mod
 
 - Track work in this repository's GitHub issues under the Epic → Feature → PBI → Task hierarchy, and reference the issue in every commit and pull request.
 - Test behaviour, not implementation: generation per harness, the safety rules (a test must fail when a rule is removed), and failure handling.
-- Get an independent review for consequential changes. Give the reviewer the intended behaviour and the diff, not the reasoning that produced it.
+- Use `adversarial-review` for independent cross-lab review of every deliverable. Give the reviewer the intended behaviour and the diff, not the reasoning that produced it.
 - Credit ideas borrowed from other projects in the README; copy no code without checking its license.

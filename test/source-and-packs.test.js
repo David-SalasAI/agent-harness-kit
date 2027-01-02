@@ -145,7 +145,7 @@ test('workflow packs are separate, optional, removable and include a working off
   const expanded = installed();
   assert.equal(apply().installRoles, true);
   const defaults = installed();
-  assert.equal(defaults.length, 6);
+  assert.equal(defaults.length, 7);
   assert.deepEqual(expanded, [...business, ...quality, ...defaults].sort());
   assert.ok(!fs.existsSync(dir));
   apply('--include-skill', 'support-triage');

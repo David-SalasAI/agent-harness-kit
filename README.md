@@ -24,7 +24,7 @@ flowchart LR
 
 | Pack | Included | Best for |
 |---|---|---|
-| `routing` *(default)* | 5 subagent roles (`runner`, `researcher`, `implementer`, `reviewer`, `architect`) + `agent-delegation`, `engineering-handoffs`, `research-and-documents` | Stretching quotas and preventing reviewers from editing code |
+| `routing` *(default)* | 5 subagent roles (`runner`, `researcher`, `implementer`, `reviewer`, `architect`) + `adversarial-review`, `agent-delegation`, `engineering-handoffs`, `research-and-documents` | Stretching quotas and preventing reviewers from editing code |
 | `delivery` *(default)* | `delivery-brief` skill (`route.mjs`, `routing.md`, `guidance.json`) + examples & plain-English guide | Turning ideas into **`B+`** briefs (new projects), **`A+`** bundles (active backlogs), or **`C`/`C+`** risk checklists |
 | `memory` *(default)* | `cross-harness-memory` skill | Sharing 3-layer Markdown memory (`.agents/memory`, `.local/memory`, personal) and `HANDOFF.md` switches across harnesses |
 | `utilities` *(default)* | `youtube-transcript` skill | Extracting verbatim YouTube transcripts cleanly |
@@ -143,10 +143,11 @@ Agent files are regenerated: edit the role source or the overrides, not the gene
 
 ## Skills
 
-The four default packs contain the six skills below. The [twelve optional workflow skills](docs/WORKFLOW-SKILLS.md) use the same [catalog](catalog.json) and [skill folder](skills/) format.
+The four default packs contain the seven skills below. The [twelve optional workflow skills](docs/WORKFLOW-SKILLS.md) use the same [catalog](catalog.json) and [skill folder](skills/) format.
 
 | Skill | Pack | For |
 |---|---|---|
+| `adversarial-review` | `routing` | Independent review of every deliverable. Select effort by impact and control access separately. |
 | `agent-delegation` | `routing` | Choosing the role, tier, model and effort for each subtask: precedence, the role table, design-first work, writing briefs, reviews, context-budget checkpoints, and harness and billing notes |
 | `engineering-handoffs` | `routing` | Handing code work to an agent: pass/fail gates, negative gates and mutation checks, slow checks, review before merge, and shared-machine hygiene |
 | `research-and-documents` | `routing` | Splitting research and writing, writing a research brief, using results critically, and checking documents and presentations |
@@ -158,7 +159,7 @@ Each harness reads them from its own place: Claude Code from `~/.claude/skills`;
 
 ## T3 Code
 
-[Set up Codex → Claude and Claude → Codex](docs/T3-SETUP.md). The guide covers provider accounts, directional machine links, reciprocal reviewer defaults and two short dispatch tests.
+[Set up Codex → Claude and Claude → Codex](docs/T3-SETUP.md). Set `roles.reviewer.harness=paired` to generate both directions in one pass. The parent uses [intent and impact](skills/adversarial-review/SKILL.md) to choose medium, high or the highest approved effort. The guide covers provider accounts, directional machine links, reciprocal reviewer defaults and two short dispatch tests.
 
 Use the routing pack in the provider profile that runs the thread. In T3 the parent uses [T3 Code's orchestration tools](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/subagents.md) for cross-provider work and fresh reviews. Eligible same-provider work can stay native. For example, a Codex thread with `roles.reviewer.harness=claude` checks the approved Claude provider and sends it the review directly. Outside T3 the configured cross-lab reviewer still uses its CLI.
 
@@ -196,7 +197,7 @@ Model families such as Kimi are not harnesses. They enter through the tier table
 
 Sources of inspiration include the following projects and talks.
 
-- [pstack](https://github.com/cursor/plugins/tree/main/pstack), [the earlier talk](https://www.youtube.com/watch?v=O_zcc6Xl12g) and [the longer interview](https://www.youtube.com/watch?v=7_kbBlaCQ9k&t=1303s) informed the investigation, correction and verification approach. The workflow skill code and business examples were written for this kit. Sources reviewed 2027-01-01.
+- [pstack](https://github.com/cursor/plugins/tree/main/pstack), [the earlier talk](https://www.youtube.com/watch?v=O_zcc6Xl12g) and [the longer interview](https://www.youtube.com/watch?v=7_kbBlaCQ9k&t=1303s) informed the investigation, correction and verification approach. The workflow skill code and business examples were written for this kit. Sources reviewed 2027-01-01. The independent challenges and verification of competing findings also draw on [interrogate](https://github.com/cursor/plugins/blob/main/pstack/skills/interrogate/SKILL.md) and [arena](https://github.com/cursor/plugins/blob/main/pstack/skills/arena/SKILL.md), reviewed 2027-01-02.
 
 - [agulhas-labs/claude-plugins](https://github.com/agulhas-labs/claude-plugins) (Apache-2.0): pass/fail gates on handoffs, a fresh-context reviewer, one job per agent, and context-budget checkpoints.
 - [A Medium article by Altair AI Solutions](https://medium.com/@altairaisolutions/fable-5-2-prompts-for-most-dangerous-llm-in-history-that-will-f-cking-change-you-full-c1b40a15c285) on configuring Claude Fable 5.2 for multi-agent work: routing subagents to cheaper models and keeping judgement on the main session.
