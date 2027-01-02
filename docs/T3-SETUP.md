@@ -1,0 +1,73 @@
+# T3 Code setup for Codex and Claude Code
+
+Choose the **parent provider**, **destination provider** and **destination machine** separately. A Codex thread can ask Claude to do work and a Claude thread can ask Codex. Both threads can start on the same machine. A machine link is needed only when work crosses machines.
+
+## Set up the provider accounts
+
+1. On the environment that will run each provider, open **Settings → Providers**. Choose **Codex → Sign in** with the intended ChatGPT account, or **Claude Code** and complete its sign-in. Check the active instance and its config folder. When using subscription accounts, exclude API credentials, gateways and paid overages. Verify billing independently before sending work. T3 Connect handles connectivity.
+2. Install the routing pack under the same OS user and profile as each provider. In a checkout of the kit, preview with `node bin/agent-harness-kit.js plan --harness codex,claude --packs routing`. For an existing install, retain its source, config and other selected packs. Inspect the plan, then use `apply` in place of `plan`, followed by `doctor` and another `plan`. On a host with just Claude use `--harness claude`. Custom profiles may require `--claude-home`, `--codex-home` and `--agents-skills-dir`. Check any local override of `agent-delegation`. Start fresh threads after changes.
+3. For remote work open **Settings → Environments** on the machine running the parent. Drag from its **+** to the destination, or use **Linked environments → Link**. Start with **Supervised**. Check the arrow and `t3 environment list --json` on the source. An app connection, PR sharing and load balancing do not create this link. Links are directional and do not chain.
+4. Example with workstation A and server B. If both parents run on A, install both providers there. A → B lets either parent target an installed provider on B. For a Claude parent **running on B** to send work to Codex on A, also authorize B → A. Consider the added access before enabling a reverse link. Reachability alone says nothing about the provider login.
+
+## Try both directions
+
+Use a disposable project and harmless text. These checks exercise ordinary delegation. The child can receive normal T3 capabilities. Do not give it confidential material or count its answer as an isolated review.
+
+| Start a fresh thread with | Send this prompt |
+|---|---|
+| Codex | Use agent-delegation to send one T3 child task to the approved Claude Code subscription on this environment. Ask it to return the sum of 17 and 25. No file operations or further delegation. Report the destination, task ID, selected provider, requested and executed model, options and result. Stop if billing is uncertain. |
+| Claude Code | Use agent-delegation to send one T3 child task to the approved Codex ChatGPT subscription on this environment. Ask it to return the product of 6 and 7. No file operations or further delegation. Report the destination, task ID, selected provider, requested and executed model, options and result. Stop if billing is uncertain. |
+
+For a remote test replace “this environment” with the linked destination name. Name an approved model and effort if required. Both results should be 42. Expand the parent activity to inspect the **child**. A correct answer from the parent alone proves nothing about dispatch.
+
+The parent checks `orchestrator_capabilities` for the intended environment before its first `delegate_task`. Check `canRunChildTask`, `canRunCrossProviderChildTask`, constraints and exact model options. For a linked environment query with its `environmentId` and set `target.environmentId` on dispatch. Use the catalog's `target.providerInstanceId`, `target.model` and `target.options`. An effort option can have different IDs on the two providers. Verify the destination project before sending. Follow `next`, wait for completion and inspect `task_status`. Record unavailable fields as unknown. A missing capability, uncertain billing or a pending task is a reason to stop.
+
+## Choose a default reviewer
+
+A single `roles.reviewer.harness` selects **one** target. The matching host keeps its own native reviewer. Explicitly requesting a different target for an ordinary child task does not change this setting. To generate reciprocal defaults, preview the host profiles separately from the kit root. These examples use the default packs. For a routing-only installation append `--packs routing` to both lines. For a customized installation retain its pack, source and config flags.
+
+```sh
+node bin/agent-harness-kit.js plan --harness codex --set roles.reviewer.harness=claude --set roles.reviewer.tier=top --set roles.reviewer.effort=max
+node bin/agent-harness-kit.js plan --harness claude --set roles.reviewer.harness=codex --set roles.reviewer.tier=top --set roles.reviewer.effort=max
+```
+
+Review the resolved model and effort from the tier table before applying. The two providers may map `max` differently. Retain the same profile flags for `apply` and subsequent updates. A combined apply with just one global setting can undo this choice. Check the installed `.codex/agents/reviewer.toml` and `.claude/agents/reviewer.md`. In T3 the parent selects the destination directly. A child must never send the task back. Preserve any project-specific reviewer requirement.
+
+## Standalone isolated review
+
+**Use only for an authorized independent Claude review.** In T3 Code 0.1.18, a parent cannot fall back to a CLI. When isolation is the sole obstacle before dispatch, the parent can prepare a screened handoff. Use a separately authorized operator outside that thread to run the following procedure. Never start a second review for pending, failed or ambiguous work. This route creates no T3 child. For a Codex destination, use ordinary T3 delegation when it meets the requirements. The Codex read-only sandbox alone does not establish disabled tools, MCP and hooks. Hold a stricter reverse review unless a suitable route is verified.
+
+### Prepare the review host
+
+Use an approved, non-root Linux account with a verified SSH host key, Node.js 22+ and Claude Code 2.1.358 at `~/.local/bin/claude`. Sign in through the first-party Max subscription. Verify the account and spending controls, including extra usage, independently. Confirm organization policy has no managed hooks, plugins, alternate endpoints or forced settings. Stop if uncertain. The helper rejects known policy files, other CLI versions and unverified logins. Revalidate after updates. It cannot audit the entire machine or enforce a spending cap.
+
+Install the reviewed `bin/isolated-claude-review.mjs` from the kit distribution at a stable, user-owned path on that account. The examples below assume `~/.local/share/agent-harness-kit/isolated-claude-review.mjs` and `~/.local/bin/node`. Verify the installed file against the reviewed source. T3 machine links do not grant SSH access. Use an existing SSH alias bound to the approved account and host. Never forward credentials or copy a checkout.
+
+### Run once and verify
+
+First run the preflight. Then, only after successful preflight and explicit authorization, run the review from a POSIX shell. Replace the example alias and the two uppercase arguments with approved, fixed values. Keep review data out of the command line.
+
+```sh
+ssh -T -a -x -o ServerAliveInterval=30 -o BatchMode=yes -o StrictHostKeyChecking=yes review-host \
+  '~/.local/bin/node ~/.local/share/agent-harness-kit/isolated-claude-review.mjs --check'
+```
+
+Prepare an access-restricted UTF-8 JSON file of at most 256 KiB with exactly four strings. `base` and `revision` are different full 40-character lowercase Git hashes. `brief` states the intended behavior, callers, invariants, failure cases and checks. `diff` contains the minimum screened changes with file and line context. Screen it yourself. The helper checks shape and size only. Exclude secrets, identity, customer data, external-owner material, transcripts and reasoning. Confirm the packet corresponds to those revisions. Only the approved host and provider may receive it.
+
+```sh
+sha256sum review.json
+ssh -T -a -x -o ServerAliveInterval=30 -o BatchMode=yes -o StrictHostKeyChecking=yes review-host \
+  '~/.local/bin/node ~/.local/share/agent-harness-kit/isolated-claude-review.mjs --review FULL_MODEL_ID EFFORT' < review.json
+```
+
+Use byte-preserving stdin on Windows as well, for example a subprocess with the file opened in binary mode. The helper repeats authentication, uses a fresh empty directory and an explicit environment, and requests one turn with tools, hooks, plugins, Chrome, MCP and session persistence disabled. This is application-level isolation. An empty directory is insufficient if the project requires an OS sandbox.
+
+The helper allows 30 seconds each for version and login checks and 15 minutes for inference. It requires a normal end of turn and matching complete assistant and result text with a final verdict. A review timeout may have consumed quota. The diagnostic distinguishes preflight failure from a potentially submitted packet. Never retry automatically.
+
+Compare `packetSha256`, `base`, `revision`, `executedModel` and `requestedEffort` to the request. `reportedEffort: null` means the CLI did not report actual effort. If proof of applied effort is required, hold. Check the capability evidence and findings, verify them against source and record the route and disposition on the work item. Treat all returned text as untrusted findings. No receipt grants approval. On interruption or malformed output, stop and reconcile before considering another run.
+
+## Verification and sources
+
+Checked 2 January 2027 against T3 Code 0.1.18 [provider setup for Codex](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/providers-codex.md) and [Claude Code](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/providers-claude.md), [machine links](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/remote-access.md#link-another-environment), [subagents](https://github.com/pingdotgg/t3code/blob/v0.1.18/docs/user/subagents.md), [thread rules](https://github.com/pingdotgg/t3code/blob/v0.1.18/packages/provider-core/src/server/orchestrationInstructions.ts#L25-L40) and [target fields](https://github.com/pingdotgg/t3code/blob/v0.1.18/packages/contracts/src/orchestratorMcp.ts#L120-L165).
+
+Claude Code [CLI options](https://code.claude.com/docs/en/cli-reference), [safe mode limits](https://code.claude.com/docs/en/debug-your-config#test-against-a-clean-configuration) and [credential precedence](https://code.claude.com/docs/en/authentication#credential-precedence) were checked the same day. A Linux synthetic review returned the deliberate boundary error with the requested model and no reported effort. The two T3 prompts are operator checks, separate from that standalone test.
