@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { adapters as allAdapters } from './adapters/index.js';
 import { executePlan } from './apply.js';
-import { auditCrossLabReviewer } from './cross-lab.js';
+import { auditCrossLabReviewer, pairedReviewerAuditRows, unpairedNotice } from './cross-lab.js';
 import { renderDoctor, runDoctor } from './doctor.js';
 import { UsageError } from './errors.js';
 import { resolveInstructionsSource } from './instructions.js';
@@ -46,6 +46,7 @@ Options
   --config <file>           the override file (default: see docs/DESIGN.md; also AGENT_HARNESS_KIT_CONFIG)
   --set <path=value>        override one setting for this run, repeatable, for example
                             --set harnesses.claude.models.top=opus  --set roles.implementer.tier=top
+                            --set roles.reviewer.harness=paired enables paired adversarial review
   --source <dir>            a folder with your own roles/, skills/ and optional global/AGENTS.md instead of the built-in ones;
                             hooks in its hooks/freehand/ are linked and registered in Freehand's config.json (user scope)
   --home <dir>              use this folder instead of your home folder (also AGENT_HARNESS_KIT_HOME)
@@ -234,6 +235,7 @@ export function prepare({ command, options = {}, env = {}, cwd = process.cwd(), 
     ctx, paths, scope, sourceRoot, instructionsSource: ctx.instructionsSource, warnings, harnesses,
     packs: resolved.selectedPacks, installRoles: resolved.installRoles, delivery, inheritance: resolved.inheritance,
     crossLabReviewer,
+    reviewNotice: reviewerRole && crossLabReviewer?.mode !== 'paired' ? unpairedNotice : undefined,
     configFound: config !== null, actions: [...skipped, ...buildPlan(ctx)],
   };
 }
@@ -247,7 +249,10 @@ function render(run, results, applied, command) {
   if (run.packs) lines.push(`  packs   ${run.packs.join(', ')}${run.installRoles === false ? ' (roles disabled)' : ''}`);
   else if (run.installRoles === false) lines.push('  roles   disabled');
   if (run.delivery && run.delivery.defaultMethod !== 'adaptive') lines.push(`  deliver ${run.delivery.defaultMethod}`);
-  if (run.crossLabReviewer) {
+  if (run.reviewNotice) lines.push('  review  ' + run.reviewNotice);
+  if (run.crossLabReviewer?.mode === 'paired') {
+    lines.push('  review  paired adversarial review', ...pairedReviewerAuditRows(run.crossLabReviewer));
+  } else if (run.crossLabReviewer) {
     const r = run.crossLabReviewer;
     lines.push(`  review  cross-lab via ${r.targetId} (model ${r.model ?? 'harness default'}, effort ${r.effort ?? 'not set'}, read-only: ${r.readOnly}, billing: ${r.billingMode})`);
   }
@@ -316,6 +321,7 @@ export function run(argv, io = {}) {
       out(JSON.stringify({
         command, applied, scope: prepared.scope, source: prepared.sourceRoot,
         packs: prepared.packs, installRoles: prepared.installRoles, delivery: prepared.delivery,
+        reviewNotice: prepared.reviewNotice,
         ...(prepared.crossLabReviewer ? { crossLabReviewer: prepared.crossLabReviewer } : {}),
         inheritance: prepared.inheritance ? { mode: prepared.inheritance.mode, manifestPath: prepared.inheritance.manifestPath } : null,
         instructions: prepared.instructionsSource,

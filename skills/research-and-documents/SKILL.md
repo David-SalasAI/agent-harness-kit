@@ -14,7 +14,7 @@ description: Delegation and quality checks for research, analysis, documentation
 | Fetch a known page, list files, extract a table | `runner` |
 | Search and read sources, inventories, compare documentation, first drafts of sections | `researcher`: one question per agent, in parallel when the questions are independent |
 | Framing, synthesis, recommendations, final wording, anything the user will decide on | main session |
-| Independent check of a decision document, briefing or presentation | `reviewer` |
+| Every draft or deliverable, including research, recommendations and presentations | Cross-lab `reviewer` via `adversarial-review` |
 
 ## Research brief
 

@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, writeFileSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runReview } from '../bin/isolated-claude-review.mjs';
+import { runReview, removeWindowsScratch, registryClear } from '../bin/isolated-claude-review.mjs';
 
 const model = 'claude-opus-0-0'; // synthetic CLI fixture
 const args = ['--review', model, 'xhigh'];
@@ -190,3 +190,34 @@ test('a symlinked launcher rejects invalid stdin without disclosing it or return
     assert.match(p.stderr, /preflight, no packet sent to Claude/);
     assert.doesNotMatch(p.stderr, /private|unparseable|review-symlink/);
   });
+
+test('Linux detects managed settings introduced during authentication before inference', () => {
+  const f = fixture();
+  f.exists = path => f.calls.length === 2 && path.endsWith('remote-settings.json');
+  assert.throws(() => runReview(args, raw, f), /Managed settings/);
+  assert.equal(f.calls.length, 2);
+});
+
+test('registry status requires the exact success response', () => {
+  const clean = { status: 0, stdout: 'clear', stderr: '' };
+  assert.equal(registryClear(clean), true);
+  for (const change of [{ status: 1 }, { error: new Error() }, { stdout: '' }, { stdout: 'clear?' }, { stderr: 'warning' }]) {
+    assert.equal(registryClear({ ...clean, ...change }), false);
+  }
+});
+
+test('Windows cleanup removes its cache but preserves unexpected work files', t => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'review-cleanup-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const work = join(root, 'work');
+  const temp = join(root, 'temp');
+  mkdirSync(work);
+  mkdirSync(temp);
+  writeFileSync(join(temp, 'cache'), 'cache');
+  writeFileSync(join(work, 'unexpected'), 'keep');
+  assert.throws(() => removeWindowsScratch(root, work, temp));
+  assert.ok(existsSync(join(work, 'unexpected')));
+  rmSync(join(work, 'unexpected'));
+  removeWindowsScratch(root, work, temp);
+  assert.ok(!existsSync(root));
+});

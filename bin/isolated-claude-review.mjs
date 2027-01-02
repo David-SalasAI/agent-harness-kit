@@ -138,7 +138,7 @@ export function runReview(args, raw, { home, exists, execute, windows }) {
     && auth.subscriptionType === 'max' && (!auth.apiKeySource || auth.apiKeySource === 'none'),
   'Expected first-party Claude Max sign-in.');
   const status = { cli: tested, authMethod: auth.authMethod, provider: auth.apiProvider, subscription: auth.subscriptionType };
-  if (windows) checkPolicy();
+  checkPolicy();
   if (check) return { ...status, status: 'preflight-only' };
   const output = call(['-p', ...isolation, '--tools', '', '--disallowedTools', 'mcp__*', '--disable-slash-commands',
     '--include-hook-events', '--permission-prompts', 'none', '--no-session-persistence', '--max-turns', '1',
@@ -154,12 +154,16 @@ export function runReview(args, raw, { home, exists, execute, windows }) {
 
 let phase = 'preflight, no packet sent to Claude';
 
-function removeWindowsScratch(scratch, cwd, temp) {
+export function registryClear(proc) {
+  return !proc.error && proc.status === 0 && proc.stdout === 'clear' && proc.stderr === '';
+}
+
+export function removeWindowsScratch(scratch, cwd, temp) {
   rmdirSync(cwd);
   // The CLI may create a cache under TEMP. Only remove the owned temp child.
   requireCheck(realpathSync(scratch) === scratch && realpathSync(temp) === temp,
     'Temporary directory requires inspection.');
-  rmSync(temp, { recursive: true });
+  rmSync(temp, { recursive: true, maxRetries: 4 });
   rmdirSync(scratch);
 }
 
@@ -200,7 +204,7 @@ async function main() {
         readRegistry(powershell, argv, env) {
           const proc = spawnSync(powershell, argv, { env, cwd, timeout: 30_000, killSignal: 'SIGKILL',
             windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 });
-          return !proc.error && proc.status === 0 && proc.stdout === 'clear' && !proc.stderr;
+          return registryClear(proc);
         },
       } : undefined,
       execute(cli, argv, opts) {
@@ -218,7 +222,11 @@ async function main() {
       if (onWindows) removeWindowsScratch(scratch, cwd, temp);
       else rmdirSync(cwd);
     } catch {
-      if (result) throw new ReviewHold('Temporary directory requires inspection.');
+      if (result) {
+        result.status = 'held-for-cleanup';
+        console.log(JSON.stringify(result));
+        throw new ReviewHold('Temporary directory requires inspection. Preserve the receipt and do not resubmit.');
+      }
     }
   }
   console.log(JSON.stringify(result));

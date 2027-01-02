@@ -70,12 +70,19 @@ function agentUnits(ctx, adapter, table) {
       // T3 parents see the description before they choose whether to spawn a native role.
       const role = unit.crossLab ? {
         ...unit.role,
-        description: `In T3 Code do not spawn this wrapper. Follow agent-delegation before dispatch. Use a fresh delegate_task for ${unit.crossLab.targetTitle} (model ${unit.crossLab.model ?? 'harness default'}, effort ${unit.crossLab.effort ?? 'not set'}). ${unit.role.description}`,
-        body: `${unit.role.body}\n\n${renderCrossLabSection(unit.crossLab)}`,
+        description: unit.crossLab.mode === 'paired'
+          ? 'Read-only adversarial review. Parent uses adversarial-review to choose a verified different lab. In T3 Code dispatch via delegate_task.'
+          : `In T3 Code do not spawn this wrapper. Follow agent-delegation before dispatch. Use a fresh delegate_task for ${unit.crossLab.targetTitle} (model ${unit.crossLab.model ?? 'harness default'}, effort ${unit.crossLab.effort ?? 'not set'}). ${unit.role.description}`,
+        body: unit.crossLab.mode === 'paired'
+          ? `${renderCrossLabSection(unit.crossLab)}\n\n${unit.role.body}`
+          : `${unit.role.body}\n\n${renderCrossLabSection(unit.crossLab)}`,
       } : unit.role;
-      const detail = unit.crossLab
-        ? `${unit.role.name}: cross-lab via ${unit.crossLab.targetId} (model ${unit.crossLab.model ?? 'left to the harness'}, effort ${unit.crossLab.effort ?? 'not set'}; read-only: ${unit.crossLab.readOnly}; billing: ${unit.crossLab.billingMode})`
-        : undefined;
+      let detail;
+      if (unit.crossLab?.mode === 'paired') {
+        detail = `${unit.role.name}: paired review via ${unit.crossLab.routes.map(({ targetId }) => targetId).join(' or ')}`;
+      } else if (unit.crossLab) {
+        detail = `${unit.role.name}: cross-lab via ${unit.crossLab.targetId} (model ${unit.crossLab.model ?? 'left to the harness'}, effort ${unit.crossLab.effort ?? 'not set'}; read-only: ${unit.crossLab.readOnly}; billing: ${unit.crossLab.billingMode})`;
+      }
       return { ...unit, content: adapter.render({ ...unit, role }), ...(detail ? { detail } : {}) };
     });
   }

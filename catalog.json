@@ -6,6 +6,7 @@
       "description": "Five subagent roles mapped to best-value models and efforts, plus delegation, handoff, and research skills.",
       "roles": true,
       "skills": [
+        "adversarial-review",
         "agent-delegation",
         "engineering-handoffs",
         "research-and-documents"

@@ -19,7 +19,7 @@ import { loadRoles } from '../src/roles.js';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROLES = ['architect', 'implementer', 'researcher', 'reviewer', 'runner'];
-const SKILLS = ['agent-delegation', 'cross-harness-memory', 'delivery-brief', 'engineering-handoffs', 'research-and-documents', 'youtube-transcript'];
+const SKILLS = ['adversarial-review', 'agent-delegation', 'cross-harness-memory', 'delivery-brief', 'engineering-handoffs', 'research-and-documents', 'youtube-transcript'];
 
 function removeScratch(root) {
   if (!fs.existsSync(root)) return;
@@ -109,7 +109,7 @@ test('Antigravity: one kit-owned plugin with plugin.json, five agents and copied
     assert.equal(marker.skill, skill);
     const expectedFiles = skill === 'delivery-brief'
       ? ['SKILL.md', 'guidance.json', 'route.mjs', 'routing.md']
-      : ['SKILL.md'];
+      : skill === 'adversarial-review' ? ['SKILL.md', 'route.mjs'] : ['SKILL.md'];
     assert.deepEqual(Object.keys(marker.files), expectedFiles);
   }
 

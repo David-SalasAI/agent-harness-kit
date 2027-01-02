@@ -7,6 +7,10 @@ description: Route subagent work to the best-value model and effort. Use before 
 
 Send each subtask to the cheapest tier that will do it well. Keep judgement (design choices, synthesis, the final review of what the user receives) on the main session. Pair this skill with `engineering-handoffs` for code and `research-and-documents` for research, writing and presentations.
 
+## Required review
+
+Before delivering any candidate, load `adversarial-review`. Always use fresh independent cross-lab review, including drafts, documentation, decisions, business work and small changes. Choose by impact. Routine checks use mid/medium, behavior and decisions top/high, critical work top/max. Apply restricted access separately. Verify the author lab. OpenAI goes to Claude Code and Anthropic to OpenAI Codex. A same-lab reviewer never satisfies the gate. Hold if a required route, effort or control is unavailable. No review of a review.
+
 ## Precedence
 
 1. **The user's explicit instruction** about a model or effort, for the session or one subagent, wins. Pass it on the call; it overrides role settings and defaults.
@@ -14,7 +18,7 @@ Send each subtask to the cheapest tier that will do it well. Keep judgement (des
 3. **The role table.**
 4. **The harness default** for a subagent started without a role.
 
-Apart from 1 and 2, no subagent runs above the session's own model. If a row calls for more than the session has, use the session's model and say so.
+Except for 1, 2 and the approved independent reviewer profiles, cap subagents at the session model. Disclose any resulting adjustment.
 
 ## Role table
 
@@ -25,11 +29,11 @@ Roles map to tiers; the kit's `tiers/defaults.json` maps each tier to a model fo
 | Scripted commands with a mechanical answer: run a suite or build, fetch a known page, list or count files | `runner` | light | low |
 | Research, source gathering, code reading, inventories, first drafts | `researcher` | mid | medium |
 | Implementation whose design is settled: feature slice, fix, refactor, edits to a spec, sweeps, review fixes | `implementer` | mid | medium |
-| Independent review of a consequential change or decision document | `reviewer` | the session's model | high |
+| Review of every deliverable | `reviewer` | independent lab, mid or top | medium, high or max by intent |
 | Design-first work, first session | `architect` | top | max |
 | Design decisions, synthesis, the final report | main session | session | session |
 
-A role agent carries its own model and effort. For any other subagent, pass the model and effort from this table on the call. Changes that touch security, identity, authorization, data writes or migrations, or that have repeated mid-tier failures on a repair, deserve the strongest model the session itself runs on, at high effort. The `max` effort level is reserved for `architect` (mapped to `ultra` in Codex and `@high` in Claude Code and Hermes Agent by default); do not use the highest harness-specific effort levels on other roles unless the user asks.
+A role agent carries its own model and effort. For any other subagent, pass the model and effort from this table on the call. Changes that touch security, identity, authorization, data writes or migrations, or that have repeated mid-tier failures on a repair, deserve the strongest model the session itself runs on, at high effort. Reserve `max` for critical reviews and design-first architects unless explicitly requested.
 
 ## Design-first work
 
@@ -51,7 +55,7 @@ At most three deliverables and one commit per agent; an agent's cost grows with 
 
 Use this section before any CLI recipe, including one in a generated role. Identify T3 from the hosting thread's orchestration instructions, its T3 tools or a trusted parent assignment marked `Host: T3 Code`. Include `Host: T3 Code` and the approved target in every T3 child brief, including native calls, even if the child will lack T3 tools. A tool named `delegate_task` alone (for example in Hermes), a repository name or a mention of T3 is insufficient. Ordinary inline work needs no delegation. A child does its assigned work directly unless explicitly tasked to delegate.
 
-1. **Choose the route in the parent.** Keep eligible same-provider foreground work native only when the thread permits it, the model is available and its normal role settings suffice without a separate checkout. Use T3 `delegate_task` for cross-provider work, user-requested settings, settings beyond the native role or call, background work, excess native slots or a separate checkout. If native agents are disabled, use T3 for all children. Start a fresh delegate for each review and recheck. Read the installed reviewer's cross-lab target or the resolved role settings before dispatch. Send directly to that provider, skipping any native wrapper. Keep explicit choices and project requirements.
+1. **Choose the route in the parent.** Keep eligible same-provider foreground work native only when the thread permits it, the model is available and its normal role settings suffice without a separate checkout. Use T3 `delegate_task` for cross-provider work, user-requested settings, settings beyond the native role or call, background work, excess native slots or a separate checkout. If native agents are disabled, use T3 for all children. Start a fresh delegate for each review and recheck. Resolve the matching review profile from the installed reviewer or the approved settings before dispatch. Prefer this environment. A supervised linked machine is optional. Send directly to that provider, skipping any native wrapper. Keep explicit choices and project requirements.
 2. **Check before sending.** Call `orchestrator_capabilities` before the first `delegate_task` in this thread. Skip discovery for native-only work. Recheck only after an error or a user-named provider change. Include `search` for a specific model when needed. Match the approved environment, exact provider instance, model and option values. Check `canRunChildTask`, cross-provider eligibility (`canRunCrossProviderChildTask`) and constraints. Verify the account, billing and data sharing independently. A catalog entry or CLI alias cannot prove subscription use or an exact model. Require explicit authorization for metered use.
 3. **Enforce the brief's boundaries.** Verify required controls before dispatch. A role, a no-write instruction, an approval mode or a separate checkout cannot guarantee disabled tools, MCP, hooks or repository access. CLI restrictions do not transfer. If a tool, authorized target, setting or required control is missing or uncertain, report the gap and hold the affected work and any dependent merge. For isolation alone, see Separate isolated review below before dispatch. Never silently substitute a model, reduce effort, retry via native agents, Workflow or a CLI, or waive a gate.
 4. **Dispatch once.** Pass a self-contained, screened `task` with scope, role, restrictions, evidence and expected result. Set `target.providerInstanceId` and `target.model` from the catalog. Put effort and other settings in `target.options` using its advertised option IDs and values. When a separate checkout is required, explicitly set `isolation: "worktree"` and verify the base, location and access can comply before dispatch. Never create the child's checkout in the shell or in its brief. Provide a reachable revision or approved patch when needed.
@@ -61,9 +65,9 @@ Use this section before any CLI recipe, including one in a generated role. Ident
 
 Use T3 first. Only the original parent may propose a separate review, before dispatch, when an independent Claude review is required and the **only** missing capability is enforceable isolation. Confirm the exact provider, model, effort, subscription, data permission and task eligibility. A missing provider, failed call, pending child, timeout, billing uncertainty or ordinary delegation never qualifies. If native isolation suffices, stay native.
 
-Require explicit authorization for the standalone operation, named SSH host, account and screened material. Honor higher-priority instructions. T3's prohibition on CLI fallback still applies. In T3 Code 0.1.18 the parent only prepares the handoff. Use an authorized operator outside T3 and keep the review pending until verified. Never disguise a retry as a separate operation. A child cannot initiate it.
+Require explicit authorization for the standalone operation, approved local host or named SSH host, account and screened material. Honor higher-priority instructions. T3's prohibition on CLI fallback still applies. In T3 Code 0.1.18 the parent only prepares the handoff. Use an authorized operator outside T3 and keep the review pending until verified. Never disguise a retry as a separate operation. A child cannot initiate it.
 
-1. Use the [standalone review procedure](https://github.com/David-SalasAI/agent-harness-kit/blob/main/docs/T3-SETUP.md#standalone-isolated-review) on a trusted host. Check SSH host identity, effective policy, first-party subscription and spending limits before sending material. Stop on any uncertainty.
+1. Use the [standalone review procedure](https://github.com/David-SalasAI/agent-harness-kit/blob/main/docs/T3-SETUP.md#standalone-isolated-review) on a trusted host. Check local or SSH host identity, effective policy, first-party subscription and spending limits before sending material. Stop on any uncertainty.
 2. Send only the screened minimum brief, diff, base and revision via stdin. Exclude secrets, identifying information, customer content, transcripts and repository access. Use one fresh process in an empty directory with tools, plugins, MCP and hooks disabled. No shell interpolation of review data.
 3. Check the receipt against the original packet digest, base, revision, approved model, effort and controls. Record the route, requested and reported settings, findings and disposition. Hold for missing required evidence, drift, mismatches or unresolved material findings. A review never grants merge or release authority.
 
@@ -117,7 +121,7 @@ Subscription routes stretch an allocation: cheaper tiers make it last longer, an
 
 Use these CLI recipes only outside T3 Code. They do not enforce the separate isolated review procedure. In T3 the parent applies the same target preferences through the thread tools above.
 
-Durable cross-lab CLI routing is supported for **`reviewer` only** in v1 (`roles.reviewer.harness` in `config.json` or `--set roles.reviewer.harness=<id>`). Keeping `researcher`, `implementer` and `runner` in the active session's harness preserves prompt-cache locality and speed; independent `reviewer` runs benefit most from a second model family. When the host harness already equals `roles.reviewer.harness`, the kit keeps the normal native subagent (no nested self-call).
+Set `roles.reviewer.harness` to `paired` for reciprocal Claude and Codex profiles. A fixed target or native role cannot establish reviewer independence on its own. Check the actual author and reviewer labs. Keep ordinary research, implementation and scripted checks in the current harness where capable.
 
 ### How headless CLI calls consume tokens
 

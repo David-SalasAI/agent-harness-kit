@@ -12,6 +12,7 @@
 // another provider (for example `openai-codex::gpt-6.2-sol`). A null model (the session tier) writes no route: the child
 // inherits the parent's model.
 import path from 'node:path';
+import { renderCrossLabSection } from '../cross-lab.js';
 import { KIT, quoted, toLf } from '../format.js';
 import { UsageError } from '../errors.js';
 
@@ -145,8 +146,9 @@ export default {
       '  external_dirs:',
       `    - ${quoted(skillsDir.replaceAll('\\', '/'))}`,
     ];
-    const routed = entries.filter((entry) => entry.model);
-    const inherited = entries.filter((entry) => !entry.model);
+    const nativeEntries = crossLabReviewer?.mode === 'paired' ? entries.filter(({ role }) => role.name !== 'reviewer') : entries;
+    const routed = nativeEntries.filter((entry) => entry.model);
+    const inherited = nativeEntries.filter((entry) => !entry.model);
     if (routed.length) {
       lines.push('', 'delegation:', '  backend: model_map', '  backends:', '    model_map:', '      options:');
       for (const { role, model, effort } of routed) {
@@ -163,7 +165,9 @@ export default {
     for (const { role, tier } of inherited) {
       lines.push(`# no route for ${role.name}: its tier (${tier}) leaves the model to the session, so the child inherits it`);
     }
-    if (crossLabReviewer) {
+    if (crossLabReviewer?.mode === 'paired') {
+      lines.push('', ...renderCrossLabSection(crossLabReviewer).split('\n').map((line) => `# ${line}`.trimEnd()));
+    } else if (crossLabReviewer) {
       lines.push(
         '',
         `# Cross-lab reviewer route (configured via roles.reviewer.harness = ${crossLabReviewer.targetId}):`,

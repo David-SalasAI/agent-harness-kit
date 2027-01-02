@@ -6,12 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { adapters as allAdapters } from './adapters/index.js';
 import { UsageError } from './errors.js';
-import { auditCrossLabReviewer } from './cross-lab.js';
+import { auditCrossLabReviewer, pairedReviewerAuditRows, unpairedNotice } from './cross-lab.js';
 import { auditHooks } from './hooks.js';
 import { instructionState, resolveInstructionsSource } from './instructions.js';
 import { auditClaudeAutoMemory, auditMcpMemorySplitBrain, auditMemoryStore } from './memory.js';
 import { inspect, realPath, samePath, skillState } from './ownership.js';
-import { givenLocation, readConfig, resolvePaths } from './paths.js';
+import { givenLocation, parseSetFlags, readConfig, resolvePaths } from './paths.js';
 import { loadRoles } from './roles.js';
 import { resolveSource } from './source.js';
 import { loadDefaults, mergeSettings, resolveDeliverySettings } from './tiers.js';
@@ -190,16 +190,17 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
     includeSkills: listFlag(options['include-skill']),
     excludeSkills: listFlag(options['exclude-skill']),
   };
+  const mergedSettings = mergeSettings(loadDefaults(path.join(packageRoot, 'tiers', 'defaults.json'), ids), config,
+    parseSetFlags(options.set ?? [], ids));
   const resolved = resolveSource({
     packageRoot,
     sourceRoot,
     hasCustomSource,
-    installConfig: config?.install ?? {},
+    installConfig: mergedSettings.install ?? {},
     cliSelection,
   });
   warnings.push(...resolved.warnings);
-  const delivery = resolveDeliverySettings(config ?? {});
-  const mergedSettings = mergeSettings(loadDefaults(path.join(packageRoot, 'tiers', 'defaults.json'), ids), config);
+  const delivery = resolveDeliverySettings(mergedSettings);
   let reviewerRole;
   if (resolved.installRoles) {
     try {
@@ -446,6 +447,7 @@ export function runDoctor({ options = {}, env = {}, cwd = process.cwd(), platfor
     sourceSkillsCount: sourceSkills.length,
     delivery,
     crossLabReviewer,
+    reviewNotice: reviewerRole && crossLabReviewer?.mode !== 'paired' ? unpairedNotice : undefined,
     inheritance: resolved.inheritance ? { mode: resolved.inheritance.mode, manifestPath: resolved.inheritance.manifestPath } : null,
     skillProvenance,
     availableBundledSkills: resolved.availableBundledSkills,
@@ -471,7 +473,10 @@ export function renderDoctor(report) {
     const g = report.globalInstructions;
     lines.push(`  global  ${g.path} (${g.lines} lines, ~${g.estimatedTokens} tokens${g.policyVersion ? `, policy ${g.policyVersion}` : ''})`);
   }
-  if (report.crossLabReviewer) {
+  if (report.reviewNotice) lines.push('  review  ' + report.reviewNotice);
+  if (report.crossLabReviewer?.mode === 'paired') {
+    lines.push('', 'Paired adversarial review', ...pairedReviewerAuditRows(report.crossLabReviewer));
+  } else if (report.crossLabReviewer) {
     const r = report.crossLabReviewer;
     lines.push('', 'Cross-lab reviewer');
     lines.push(`  target  ${r.targetTitle} (${r.targetId}) — model ${r.model ?? 'harness default'}, effort ${r.effort ?? 'not set'}`);

@@ -102,8 +102,9 @@ export function validateSettings(settings, adapterIds, origin) {
         if (name !== 'reviewer') {
           throw new Error(`${origin}: roles.${name}.harness is supported for "reviewer" only in v1 (see skills/agent-delegation/SKILL.md for ad-hoc cross-lab architect handoff)`);
         }
-        if (entry.harness !== null && (typeof entry.harness !== 'string' || !adapterIds.includes(entry.harness))) {
-          throw new Error(`${origin}: roles.${name}.harness "${String(entry.harness)}" is not one of ${adapterIds.join(', ')}, or null`);
+        const reviewerHarnesses = [...adapterIds, 'paired'];
+        if (entry.harness !== null && !reviewerHarnesses.includes(entry.harness)) {
+          throw new Error(`${origin}: roles.${name}.harness "${String(entry.harness)}" is not one of ${reviewerHarnesses.join(', ')}, or null`);
         }
       }
     }
