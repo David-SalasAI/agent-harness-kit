@@ -126,6 +126,62 @@ test('every adapter exposes headless metadata, claude omits --bare and --model i
   assert.equal(shQuote("a'b"), "'a'\\''b'");
 });
 
+test('the parent gets T3 dispatch guidance even without a configured reviewer or a cross-lab wrapper', (t) => {
+  const { home } = makeScratch(t);
+  const applied = runCli(['apply', '--home', home, '--skills', 'copy', '--json'], { home });
+  assert.equal(applied.code, 0, applied.err);
+  for (const dir of ['.agents', '.claude']) {
+    const skill = fs.readFileSync(path.join(home, dir, 'skills', 'agent-delegation', 'SKILL.md'), 'utf8');
+    const [parent, standalone] = skill.split('## Standalone cross-lab');
+    assert.match(parent, /T3 Code thread/);
+    assert.match(parent, /Host: T3 Code.*including native calls/);
+    assert.match(parent, /Skip discovery for native-only work/);
+    assert.match(parent, /same-provider foreground work native/);
+    assert.match(parent, /delegate_task.*cross-provider/);
+    assert.match(parent, /fresh delegate for each review and recheck/);
+    assert.match(parent, /orchestrator_capabilities.*before the first/);
+    for (const field of ['canRunCrossProviderChildTask', 'target.providerInstanceId', 'target.model', 'target.options', 'task_status', 'executedModel']) {
+      assert.ok(parent.includes(`\`${field}\``), field);
+    }
+    assert.match(parent, /explicit authorization for metered use/);
+    assert.match(parent, /cannot guarantee disabled tools, MCP, hooks or repository access/);
+    assert.match(parent, /hold the affected work and any dependent merge/);
+    assert.match(parent, /Never .*retry via native agents, Workflow or a CLI/);
+    assert.match(parent, /timeout.*still pending.*Do not duplicate/);
+    assert.match(standalone, /only outside T3 Code/);
+  }
+});
+
+test('a generated reviewer distinguishes T3 direct dispatch from standalone commands in either direction', (t) => {
+  for (const [target, hostFile, command] of [
+    ['claude', '.codex/agents/reviewer.toml', 'claude -p'],
+    ['codex', '.claude/agents/reviewer.md', 'codex exec'],
+  ]) {
+    const { home } = makeScratch(t);
+    const applied = runCli([
+      'apply', '--home', home, '--skills', 'copy', '--json',
+      '--set', `roles.reviewer.harness=${target}`, '--set', 'roles.reviewer.tier=top',
+      '--set', `harnesses.${target}.models.top=chosen-model`,
+      '--set', `harnesses.${target}.efforts.high=chosen-effort`,
+    ], { home });
+    assert.equal(applied.code, 0, applied.err);
+    const role = fs.readFileSync(path.join(home, hostFile), 'utf8');
+    const description = role.split(/\r?\n/).find((line) => /^description[ :=]/.test(line));
+    assert.match(description, /In T3 Code do not spawn this wrapper.*delegate_task.*chosen-model.*chosen-effort/);
+    const [dispatch, outside] = role.split('### Standalone only (outside T3 Code)');
+    assert.match(dispatch, /chosen-model.*chosen-effort/);
+    assert.match(dispatch, /Host: T3 Code.*without T3 tools/);
+    assert.match(dispatch, /orchestrator_capabilities.*delegate_task.*target\.options/);
+    assert.match(dispatch, /billing and required isolation/);
+    assert.match(dispatch, /already assigned.*reviews directly/);
+    assert.match(dispatch, /misrouted.*leave the review pending/);
+    assert.doesNotMatch(dispatch, /\x60\x60\x60sh|claude -p|codex exec/);
+    const shell = extractShellBlock(outside);
+    assert.ok(shell.startsWith(command));
+    assert.match(shell, /chosen-model.*chosen-effort/);
+  }
+});
+
 test('cross-lab reviewer uses target tier overrides, leaves host-matching reviewer byte-identical, stays silent on pure self-route, and annotates Hermes bundle', (t) => {
   const { root, home } = makeScratch(t);
 

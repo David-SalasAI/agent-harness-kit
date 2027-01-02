@@ -67,7 +67,12 @@ function agentUnits(ctx, adapter, table) {
     return resolved.map((unit) => {
       const refused = adapter.roleProblem?.(unit.role.name);
       if (refused) return { ...unit, refused };
-      const role = unit.crossLab ? { ...unit.role, body: `${unit.role.body}\n\n${renderCrossLabSection(unit.crossLab)}` } : unit.role;
+      // T3 parents see the description before they choose whether to spawn a native role.
+      const role = unit.crossLab ? {
+        ...unit.role,
+        description: `In T3 Code do not spawn this wrapper. Follow agent-delegation and use a fresh delegate_task for ${unit.crossLab.targetTitle} (model ${unit.crossLab.model ?? 'harness default'}, effort ${unit.crossLab.effort ?? 'not set'}). ${unit.role.description}`,
+        body: `${unit.role.body}\n\n${renderCrossLabSection(unit.crossLab)}`,
+      } : unit.role;
       const detail = unit.crossLab
         ? `${unit.role.name}: cross-lab via ${unit.crossLab.targetId} (model ${unit.crossLab.model ?? 'left to the harness'}, effort ${unit.crossLab.effort ?? 'not set'}; read-only: ${unit.crossLab.readOnly}; billing: ${unit.crossLab.billingMode})`
         : undefined;

@@ -47,6 +47,16 @@ Below the overhead line: a change smaller than the brief it needs is cheaper don
 
 At most three deliverables and one commit per agent; an agent's cost grows with the square of its length. Independent items get separate agents, in parallel up to a small number (about four). Parallel agents that change files each work in their own git worktree; read-only agents need none. No agent edits outside its own scope.
 
+## Inside a T3 Code thread
+
+Use this section before any CLI recipe, including one in a generated role. Identify T3 from the hosting thread's orchestration instructions, its T3 tools or a trusted parent assignment marked `Host: T3 Code`. Include `Host: T3 Code` and the approved target in every T3 child brief, including native calls, even if the child will lack T3 tools. A tool named `delegate_task` alone (for example in Hermes), a repository name or a mention of T3 is insufficient. Ordinary inline work needs no delegation. A child does its assigned work directly unless explicitly tasked to delegate.
+
+1. **Choose the route in the parent.** Keep eligible same-provider foreground work native only when the thread permits it, the model is available and its normal role settings suffice without a separate checkout. Use T3 `delegate_task` for cross-provider work, user-requested settings, settings beyond the native role or call, background work, excess native slots or a separate checkout. If native agents are disabled, use T3 for all children. Start a fresh delegate for each review and recheck. Read the installed reviewer's cross-lab target or the resolved role settings before dispatch. Send directly to that provider, skipping any native wrapper. Keep explicit choices and project requirements.
+2. **Check before sending.** Call `orchestrator_capabilities` before the first `delegate_task` in this thread. Skip discovery for native-only work. Recheck only after an error or a user-named provider change. Include `search` for a specific model when needed. Match the approved environment, exact provider instance, model and option values. Check `canRunChildTask`, cross-provider eligibility (`canRunCrossProviderChildTask`) and constraints. Verify the account, billing and data sharing independently. A catalog entry or CLI alias cannot prove subscription use or an exact model. Require explicit authorization for metered use.
+3. **Enforce the brief's boundaries.** Verify required controls before dispatch. A role, a no-write instruction, an approval mode or a separate checkout cannot guarantee disabled tools, MCP, hooks or repository access. CLI restrictions do not transfer. If a tool, authorized target, setting or required control is missing or uncertain, report the gap and hold the affected work and any dependent merge. Never silently substitute a model, reduce effort, retry via native agents, Workflow or a CLI, or waive a gate.
+4. **Dispatch once.** Pass a self-contained, screened `task` with scope, role, restrictions, evidence and expected result. Set `target.providerInstanceId` and `target.model` from the catalog. Put effort and other settings in `target.options` using its advertised option IDs and values. When a separate checkout is required, explicitly set `isolation: "worktree"` and verify the base, location and access can comply before dispatch. Never create the child's checkout in the shell or in its brief. Provide a reachable revision or approved patch when needed.
+5. **Check the result.** Follow the returned `next`. A timeout or `waiting_for_children` is still pending. Do not duplicate the task or poll. On completion wake read `task_status` for the final result. Record the task and child references, provider instance, requested and resolved model/options, reported `executedModel` if present, status and verdict or evidence. Mark unreported execution details unknown. A mismatch, incomplete result or missing required proof leaves the gate open.
+
 ## The brief
 
 Subagents see neither memory nor the conversation. Each brief carries:
@@ -93,7 +103,9 @@ Only the main session commits, merges and pushes, one at a time, under the repos
 
 Subscription routes stretch an allocation: cheaper tiers make it last longer, and another harness draws on another allocation. Metered routes (an API key or a router) cost money per call, so cap the top tier deliberately and prefer prompt caching.
 
-## Cross-lab `reviewer` and ad-hoc `architect` handoffs
+## Standalone cross-lab `reviewer` and ad-hoc `architect` handoffs
+
+Use these CLI recipes only outside T3 Code. In T3 the parent applies the same target preferences through the thread tools above.
 
 Durable cross-lab CLI routing is supported for **`reviewer` only** in v1 (`roles.reviewer.harness` in `config.json` or `--set roles.reviewer.harness=<id>`). Keeping `researcher`, `implementer` and `runner` in the active session's harness preserves prompt-cache locality and speed; independent `reviewer` runs benefit most from a second model family. When the host harness already equals `roles.reviewer.harness`, the kit keeps the normal native subagent (no nested self-call).
 
